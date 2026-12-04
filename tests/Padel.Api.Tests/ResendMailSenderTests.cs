@@ -34,7 +34,7 @@ public class ResendMailSenderTests
 
         Assert.Equal("https://api.resend.com/emails", handler.Request!.RequestUri!.ToString());
         Assert.Equal("Bearer re_test_key", handler.Request.Headers.Authorization!.ToString());
-        var json = JsonDocument.Parse(handler.Body!).RootElement;
+        var json = JsonElement.Parse(handler.Body!);
         Assert.Equal("Club <club@example.com>", json.GetProperty("from").GetString());
         Assert.Equal("lucia@example.com", json.GetProperty("to")[0].GetString());
         Assert.Equal("Hello", json.GetProperty("subject").GetString());
