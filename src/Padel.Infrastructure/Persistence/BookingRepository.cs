@@ -18,6 +18,12 @@ public sealed class BookingRepository(PadelDbContext db) : IBookingRepository
         // transaction as the insert.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
+        // One writer per court at a time. Without this, two inserts that overlap can each wait for
+        // the other's exclusion check and PostgreSQL aborts one with a deadlock (40P01). The lock is
+        // released when the transaction ends; the constraint below stays as the final guard.
+        var lockKey = booking.CourtId.ToString();
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", cancellationToken);
+
         var start = booking.Slot.Start;
         var end = booking.Slot.End;
         var courtId = booking.CourtId;

@@ -171,11 +171,11 @@ public class BookingPersistenceTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task Ten_players_racing_for_one_slot_get_exactly_one_winner()
+    public async Task Thirty_players_racing_for_one_slot_get_exactly_one_winner()
     {
         var database = await postgres.CreateDatabaseAsync();
 
-        var results = await Task.WhenAll(Enumerable.Range(0, 10).Select(async i =>
+        var results = await Task.WhenAll(Enumerable.Range(0, 30).Select(async i =>
         {
             await using var db = database.NewContext();
             var player = DemoSeed.Players[i % DemoSeed.Players.Count].Id;
@@ -183,6 +183,7 @@ public class BookingPersistenceTests(PostgresFixture postgres)
         }));
 
         Assert.Equal(1, results.Count(r => r.IsSuccess));
+        Assert.Equal(29, results.Count(r => r.Error == DomainError.SlotTaken));
         Assert.All(results.Where(r => !r.IsSuccess), r => Assert.Equal(DomainError.SlotTaken, r.Error));
         await using var read = database.NewContext();
         Assert.Equal(1, await read.Bookings.CountAsync());
