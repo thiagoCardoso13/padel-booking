@@ -78,17 +78,20 @@ public sealed class BookingService(IBookingRepository bookings, IClubCatalog cat
         return stored.IsSuccess ? hold : Result<Booking>.Fail(stored.Error!.Value);
     }
 
-    public Task<Result<Booking>> ConfirmAsync(Guid bookingId, CancellationToken cancellationToken = default) =>
-        ChangeAsync(bookingId, (booking, now) => booking.Confirm(now), cancellationToken);
+    public Task<Result<Booking>> ConfirmAsync(Actor actor, Guid bookingId, CancellationToken cancellationToken = default) =>
+        ChangeAsync(actor, bookingId, (booking, now) => booking.Confirm(now), cancellationToken);
 
-    public Task<Result<Booking>> CancelAsync(Guid bookingId, CancellationToken cancellationToken = default) =>
-        ChangeAsync(bookingId, (booking, now) => booking.Cancel(now, club.Cancellation), cancellationToken);
+    public Task<Result<Booking>> CancelAsync(Actor actor, Guid bookingId, CancellationToken cancellationToken = default) =>
+        ChangeAsync(actor, bookingId, (booking, now) => booking.Cancel(now, club.Cancellation), cancellationToken);
 
-    public async Task<Result<Booking>> GetAsync(Guid bookingId, CancellationToken cancellationToken = default)
+    public async Task<Result<Booking>> GetAsync(Actor actor, Guid bookingId, CancellationToken cancellationToken = default)
     {
         var booking = await bookings.FindAsync(bookingId, cancellationToken);
-        return booking is null ? Result<Booking>.Fail(DomainError.BookingNotFound) : Result<Booking>.Ok(booking);
+        return CanSee(actor, booking) ? Result<Booking>.Ok(booking!) : Result<Booking>.Fail(DomainError.BookingNotFound);
     }
+
+    public Task<IReadOnlyList<Booking>> ListForPlayerAsync(Guid playerId, CancellationToken cancellationToken = default) =>
+        bookings.ListForPlayerAsync(playerId, cancellationToken);
 
     public BookingStatus StatusOf(Booking booking)
     {
@@ -96,15 +99,22 @@ public sealed class BookingService(IBookingRepository bookings, IClubCatalog cat
         return booking.StatusAt(clock.GetUtcNow());
     }
 
-    private async Task<Result<Booking>> ChangeAsync(Guid bookingId, Func<Booking, DateTimeOffset, Result> change, CancellationToken cancellationToken)
+    // Someone else's booking looks exactly like a missing one, so ids cannot be probed.
+    private static bool CanSee(Actor actor, Booking? booking)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        return booking is not null && (actor.IsOwner || booking.PlayerId == actor.PlayerId);
+    }
+
+    private async Task<Result<Booking>> ChangeAsync(Actor actor, Guid bookingId, Func<Booking, DateTimeOffset, Result> change, CancellationToken cancellationToken)
     {
         var booking = await bookings.FindAsync(bookingId, cancellationToken);
-        if (booking is null)
+        if (!CanSee(actor, booking))
         {
             return Result<Booking>.Fail(DomainError.BookingNotFound);
         }
 
-        var outcome = change(booking, clock.GetUtcNow());
+        var outcome = change(booking!, clock.GetUtcNow());
 
         // Saved even when the change failed: a confirm that finds the hold lapsed marks it Expired.
         var saved = await bookings.SaveChangesAsync(cancellationToken);
@@ -113,7 +123,7 @@ public sealed class BookingService(IBookingRepository bookings, IClubCatalog cat
             return Result<Booking>.Fail(saved.Error!.Value);
         }
 
-        return outcome.IsSuccess ? Result<Booking>.Ok(booking) : Result<Booking>.Fail(outcome.Error!.Value);
+        return outcome.IsSuccess ? Result<Booking>.Ok(booking!) : Result<Booking>.Fail(outcome.Error!.Value);
     }
 
     private bool IsBookableDate(DateOnly date, DateTimeOffset now)

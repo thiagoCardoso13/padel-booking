@@ -5,6 +5,9 @@ namespace Padel.Infrastructure.Persistence;
 
 public sealed class PadelDbContext(DbContextOptions<PadelDbContext> options) : DbContext(options)
 {
+    /// <summary>Shadow property: the hash lives in the database, not in the domain record.</summary>
+    public const string PasswordHash = "PasswordHash";
+
     public DbSet<Court> Courts => Set<Court>();
 
     public DbSet<Player> Players => Set<Player>();
@@ -30,6 +33,8 @@ public sealed class PadelDbContext(DbContextOptions<PadelDbContext> options) : D
             b.Property(x => x.Name).HasMaxLength(120);
             b.Property(x => x.Email).HasMaxLength(254);
             b.Property(x => x.Level).HasPrecision(3, 1);
+            b.Property(x => x.Role).HasConversion<string>().HasMaxLength(16);
+            b.Property<string?>(PasswordHash).HasMaxLength(200);
             b.HasIndex(x => x.Email).IsUnique();
         });
 

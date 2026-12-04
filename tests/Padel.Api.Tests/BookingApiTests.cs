@@ -16,11 +16,12 @@ public class BookingApiTests(PostgresFixture postgres)
     private static readonly DateTimeOffset Evening = new(2027, 2, 17, 17, 0, 0, TimeSpan.Zero);
     private static readonly Guid Court1 = DemoSeed.Courts[0].Id;
     private static readonly Guid Court2 = DemoSeed.Courts[1].Id;
-    private static readonly Guid Lucia = DemoSeed.Players[0].Id;
-    private static readonly Guid Marc = DemoSeed.Players[1].Id;
 
-    private static Task<HttpResponseMessage> Hold(TestApi api, Guid court, Guid player, DateTimeOffset start) =>
-        api.Client.PostAsJsonAsync("/bookings", new { courtId = court, playerId = player, slotStart = start });
+    private const string LuciaEmail = "lucia@example.com";
+    private const string MarcEmail = "marc@example.com";
+
+    private static Task<HttpResponseMessage> Hold(HttpClient client, Guid court, DateTimeOffset start) =>
+        client.PostAsJsonAsync("/bookings", new { courtId = court, slotStart = start });
 
     private static async Task<JsonElement> Json(HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<JsonElement>());
@@ -91,8 +92,9 @@ public class BookingApiTests(PostgresFixture postgres)
     public async Task Holding_a_slot_returns_201_and_blocks_only_that_court()
     {
         await using var api = await postgres.StartApiAsync();
+        var lucia = await api.AsAsync(LuciaEmail);
 
-        var response = await Hold(api, Court1, Lucia, Morning);
+        var response = await Hold(lucia, Court1, Morning);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var booking = await Json(response);
@@ -108,9 +110,11 @@ public class BookingApiTests(PostgresFixture postgres)
     public async Task A_second_player_for_the_same_slot_gets_409()
     {
         await using var api = await postgres.StartApiAsync();
-        await Hold(api, Court1, Lucia, Morning);
+        var lucia = await api.AsAsync(LuciaEmail);
+        var marc = await api.AsAsync(MarcEmail);
+        await Hold(lucia, Court1, Morning);
 
-        var second = await Hold(api, Court1, Marc, Morning);
+        var second = await Hold(marc, Court1, Morning);
 
         Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
         Assert.Equal("SlotTaken", await Code(second));
@@ -121,8 +125,10 @@ public class BookingApiTests(PostgresFixture postgres)
     {
         await using var api = await postgres.StartApiAsync();
 
+        var players = await Task.WhenAll(DemoSeed.Players.Select(p => api.AsAsync(p.Email)));
+
         var responses = await Task.WhenAll(Enumerable.Range(0, 10).Select(i =>
-            Hold(api, Court1, DemoSeed.Players[i % 4].Id, Evening)));
+            Hold(players[i % players.Length], Court1, Evening)));
 
         Assert.Equal(1, responses.Count(r => r.StatusCode == HttpStatusCode.Created));
         Assert.Equal(9, responses.Count(r => r.StatusCode == HttpStatusCode.Conflict));
@@ -137,27 +143,26 @@ public class BookingApiTests(PostgresFixture postgres)
     public async Task Only_real_slots_inside_the_window_can_be_held(string start)
     {
         await using var api = await postgres.StartApiAsync();
+        var lucia = await api.AsAsync(LuciaEmail);
 
-        var response = await Hold(api, Court1, Lucia, DateTimeOffset.Parse(start, System.Globalization.CultureInfo.InvariantCulture));
+        var response = await Hold(lucia, Court1, DateTimeOffset.Parse(start, System.Globalization.CultureInfo.InvariantCulture));
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("InvalidSlot", await Code(response));
     }
 
     [Fact]
-    public async Task Unknown_court_or_player_gives_404_and_empty_ids_give_400()
+    public async Task Unknown_court_gives_404_and_bad_bodies_give_400()
     {
         await using var api = await postgres.StartApiAsync();
+        var lucia = await api.AsAsync(LuciaEmail);
 
-        var court = await Hold(api, Guid.NewGuid(), Lucia, Morning);
-        var player = await Hold(api, Court1, Guid.NewGuid(), Morning);
-        var empty = await Hold(api, Guid.Empty, Lucia, Morning);
-        var noBody = await api.Client.PostAsync("/bookings", null);
+        var court = await Hold(lucia, Guid.NewGuid(), Morning);
+        var empty = await Hold(lucia, Guid.Empty, Morning);
+        var noBody = await lucia.PostAsync("/bookings", null);
 
         Assert.Equal(HttpStatusCode.NotFound, court.StatusCode);
         Assert.Equal("CourtNotFound", await Code(court));
-        Assert.Equal(HttpStatusCode.NotFound, player.StatusCode);
-        Assert.Equal("PlayerNotFound", await Code(player));
         Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
         Assert.True((await Json(empty)).GetProperty("errors").TryGetProperty("CourtId", out _));
         Assert.True(noBody.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.UnsupportedMediaType);
@@ -167,10 +172,11 @@ public class BookingApiTests(PostgresFixture postgres)
     public async Task Confirming_in_time_confirms_the_booking()
     {
         await using var api = await postgres.StartApiAsync();
-        var id = (await Json(await Hold(api, Court1, Lucia, Morning))).GetProperty("id").GetGuid();
+        var lucia = await api.AsAsync(LuciaEmail);
+        var id = (await Json(await Hold(lucia, Court1, Morning))).GetProperty("id").GetGuid();
         api.Clock.Advance(TimeSpan.FromMinutes(5));
 
-        var confirmed = await api.Client.PostAsync($"/bookings/{id}/confirm", null);
+        var confirmed = await lucia.PostAsync($"/bookings/{id}/confirm", null);
 
         Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
         Assert.Equal("Confirmed", (await Json(confirmed)).GetProperty("status").GetString());
@@ -182,14 +188,15 @@ public class BookingApiTests(PostgresFixture postgres)
     public async Task Confirming_after_ten_minutes_fails_and_the_slot_is_free_again()
     {
         await using var api = await postgres.StartApiAsync();
-        var id = (await Json(await Hold(api, Court1, Lucia, Morning))).GetProperty("id").GetGuid();
+        var lucia = await api.AsAsync(LuciaEmail);
+        var id = (await Json(await Hold(lucia, Court1, Morning))).GetProperty("id").GetGuid();
         api.Clock.Advance(TimeSpan.FromMinutes(10));
 
-        var late = await api.Client.PostAsync($"/bookings/{id}/confirm", null);
+        var late = await lucia.PostAsync($"/bookings/{id}/confirm", null);
 
         Assert.Equal(HttpStatusCode.Conflict, late.StatusCode);
         Assert.Equal("HoldExpired", await Code(late));
-        Assert.Equal("Expired", (await Json(await api.Client.GetAsync($"/bookings/{id}"))).GetProperty("status").GetString());
+        Assert.Equal("Expired", (await Json(await lucia.GetAsync($"/bookings/{id}"))).GetProperty("status").GetString());
         Assert.True(await IsAvailable(api, Court1, Morning));
 
         // The failed confirm also stored the expiry, so the row itself says Expired.
@@ -216,25 +223,28 @@ public class BookingApiTests(PostgresFixture postgres)
     public async Task A_lapsed_hold_can_be_taken_by_someone_else_with_no_job_running()
     {
         await using var api = await postgres.StartApiAsync();
-        var first = (await Json(await Hold(api, Court1, Lucia, Morning))).GetProperty("id").GetGuid();
+        var lucia = await api.AsAsync(LuciaEmail);
+        var marc = await api.AsAsync(MarcEmail);
+        var first = (await Json(await Hold(lucia, Court1, Morning))).GetProperty("id").GetGuid();
         api.Clock.Advance(TimeSpan.FromMinutes(11));
 
-        var second = await Hold(api, Court1, Marc, Morning);
+        var second = await Hold(marc, Court1, Morning);
 
         Assert.Equal(HttpStatusCode.Created, second.StatusCode);
-        Assert.Equal("Expired", (await Json(await api.Client.GetAsync($"/bookings/{first}"))).GetProperty("status").GetString());
+        Assert.Equal("Expired", (await Json(await lucia.GetAsync($"/bookings/{first}"))).GetProperty("status").GetString());
     }
 
     [Fact]
     public async Task A_hold_can_be_released_and_a_confirmed_booking_cancelled_with_enough_notice()
     {
         await using var api = await postgres.StartApiAsync();
-        var held = (await Json(await Hold(api, Court1, Lucia, Morning))).GetProperty("id").GetGuid();
-        var confirmed = (await Json(await Hold(api, Court1, Lucia, Evening))).GetProperty("id").GetGuid();
-        await api.Client.PostAsync($"/bookings/{confirmed}/confirm", null);
+        var lucia = await api.AsAsync(LuciaEmail);
+        var held = (await Json(await Hold(lucia, Court1, Morning))).GetProperty("id").GetGuid();
+        var confirmed = (await Json(await Hold(lucia, Court1, Evening))).GetProperty("id").GetGuid();
+        await lucia.PostAsync($"/bookings/{confirmed}/confirm", null);
 
-        var releasedHold = await api.Client.PostAsync($"/bookings/{held}/cancel", null);
-        var cancelled = await api.Client.PostAsync($"/bookings/{confirmed}/cancel", null);
+        var releasedHold = await lucia.PostAsync($"/bookings/{held}/cancel", null);
+        var cancelled = await lucia.PostAsync($"/bookings/{confirmed}/cancel", null);
 
         Assert.Equal("Cancelled", (await Json(releasedHold)).GetProperty("status").GetString());
         Assert.Equal("Cancelled", (await Json(cancelled)).GetProperty("status").GetString());
@@ -245,26 +255,29 @@ public class BookingApiTests(PostgresFixture postgres)
     public async Task A_confirmed_booking_cannot_be_cancelled_inside_24_hours()
     {
         await using var api = await postgres.StartApiAsync();
-        var id = (await Json(await Hold(api, Court1, Lucia, Morning))).GetProperty("id").GetGuid();
-        await api.Client.PostAsync($"/bookings/{id}/confirm", null);
+        var lucia = await api.AsAsync(LuciaEmail);
+        var id = (await Json(await Hold(lucia, Court1, Morning))).GetProperty("id").GetGuid();
+        await lucia.PostAsync($"/bookings/{id}/confirm", null);
         api.Clock.SetUtcNow(Morning - TimeSpan.FromHours(23));
+        lucia = await api.AsAsync(LuciaEmail); // the earlier token has expired by now
 
-        var late = await api.Client.PostAsync($"/bookings/{id}/cancel", null);
+        var late = await lucia.PostAsync($"/bookings/{id}/cancel", null);
 
         Assert.Equal(HttpStatusCode.Conflict, late.StatusCode);
         Assert.Equal("TooLateToCancel", await Code(late));
-        Assert.Equal("Confirmed", (await Json(await api.Client.GetAsync($"/bookings/{id}"))).GetProperty("status").GetString());
+        Assert.Equal("Confirmed", (await Json(await lucia.GetAsync($"/bookings/{id}"))).GetProperty("status").GetString());
     }
 
     [Fact]
     public async Task Unknown_booking_ids_give_404_and_repeating_an_action_gives_409()
     {
         await using var api = await postgres.StartApiAsync();
-        var id = (await Json(await Hold(api, Court1, Lucia, Morning))).GetProperty("id").GetGuid();
-        await api.Client.PostAsync($"/bookings/{id}/confirm", null);
+        var lucia = await api.AsAsync(LuciaEmail);
+        var id = (await Json(await Hold(lucia, Court1, Morning))).GetProperty("id").GetGuid();
+        await lucia.PostAsync($"/bookings/{id}/confirm", null);
 
-        var missing = await api.Client.GetAsync($"/bookings/{Guid.NewGuid()}");
-        var again = await api.Client.PostAsync($"/bookings/{id}/confirm", null);
+        var missing = await lucia.GetAsync($"/bookings/{Guid.NewGuid()}");
+        var again = await lucia.PostAsync($"/bookings/{id}/confirm", null);
 
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
         Assert.Equal("BookingNotFound", await Code(missing));

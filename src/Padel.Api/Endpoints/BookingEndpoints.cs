@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Padel.Application;
 using Padel.Domain;
@@ -31,24 +32,24 @@ public static class BookingEndpoints
             return Results.Ok(new AvailabilityResponse(date, courts.ToList()));
         }).WithTags("Availability");
 
-        var bookings = app.MapGroup("/bookings").WithTags("Bookings");
+        var bookings = app.MapGroup("/bookings").WithTags("Bookings").RequireAuthorization();
 
-        bookings.MapPost("/", async (CreateBookingRequest request, BookingService service, CancellationToken ct) =>
+        bookings.MapPost("/", async (CreateBookingRequest request, ClaimsPrincipal user, BookingService service, CancellationToken ct) =>
         {
-            var result = await service.HoldAsync(request.CourtId, request.PlayerId, request.SlotStart, ct);
+            var result = await service.HoldAsync(request.CourtId, user.ToActor().PlayerId, request.SlotStart, ct);
             return result.IsSuccess
                 ? Results.Created($"/bookings/{result.Value.Id}", ToResponse(result.Value, service))
                 : result.Error!.Value.ToProblem();
         }).AddEndpointFilter<ValidationFilter<CreateBookingRequest>>();
 
-        bookings.MapGet("/{id:guid}", async (Guid id, BookingService service, CancellationToken ct) =>
-            Respond(await service.GetAsync(id, ct), service));
+        bookings.MapGet("/{id:guid}", async (Guid id, ClaimsPrincipal user, BookingService service, CancellationToken ct) =>
+            Respond(await service.GetAsync(user.ToActor(), id, ct), service));
 
-        bookings.MapPost("/{id:guid}/confirm", async (Guid id, BookingService service, CancellationToken ct) =>
-            Respond(await service.ConfirmAsync(id, ct), service));
+        bookings.MapPost("/{id:guid}/confirm", async (Guid id, ClaimsPrincipal user, BookingService service, CancellationToken ct) =>
+            Respond(await service.ConfirmAsync(user.ToActor(), id, ct), service));
 
-        bookings.MapPost("/{id:guid}/cancel", async (Guid id, BookingService service, CancellationToken ct) =>
-            Respond(await service.CancelAsync(id, ct), service));
+        bookings.MapPost("/{id:guid}/cancel", async (Guid id, ClaimsPrincipal user, BookingService service, CancellationToken ct) =>
+            Respond(await service.CancelAsync(user.ToActor(), id, ct), service));
 
         return app;
     }
@@ -56,6 +57,6 @@ public static class BookingEndpoints
     private static IResult Respond(Result<Booking> result, BookingService service) =>
         result.IsSuccess ? Results.Ok(ToResponse(result.Value, service)) : result.Error!.Value.ToProblem();
 
-    private static BookingResponse ToResponse(Booking b, BookingService service) => new(
+    internal static BookingResponse ToResponse(Booking b, BookingService service) => new(
         b.Id, b.CourtId, b.PlayerId, b.Slot.Start, b.Slot.End, b.Price.Cents, service.StatusOf(b).ToString(), b.HeldUntil);
 }

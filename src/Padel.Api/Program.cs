@@ -1,6 +1,10 @@
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using FluentValidation;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 using Padel.Api;
 using Padel.Api.Endpoints;
 using Padel.Application;
@@ -13,18 +17,60 @@ builder.Services.AddPersistence(sp => sp.GetRequiredService<IConfiguration>().Ge
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(ClubSettings.Default());
 builder.Services.AddScoped<BookingService>();
+builder.Services.AddScoped<AccountService>();
+builder.Services.AddSingleton<TokenService>();
 builder.Services.AddSingleton<IValidator<CreateBookingRequest>, CreateBookingRequestValidator>();
+builder.Services.AddSingleton<IValidator<RegisterRequest>, RegisterRequestValidator>();
+builder.Services.AddSingleton<IValidator<LoginRequest>, LoginRequestValidator>();
 builder.Services.AddExceptionHandler<RequestExceptionHandler>();
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
+// The signing key must exist and be long enough, or the app refuses to start.
+builder.Services.AddOptions<JwtOptions>().BindConfiguration(JwtOptions.Section).ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<IOptions<JwtOptions>, TimeProvider>((bearer, jwt, clock) =>
+    {
+        bearer.MapInboundClaims = false;
+        bearer.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidIssuer = jwt.Value.Issuer,
+            ValidAudience = jwt.Value.Audience,
+            IssuerSigningKey = jwt.Value.SigningKey,
+            NameClaimType = "sub",
+            RoleClaimType = "role",
+            // Lifetime is judged by the injected clock so tests can move time.
+            LifetimeValidator = (notBefore, expires, _, _) =>
+            {
+                var skew = TimeSpan.FromSeconds(30);
+                var now = clock.GetUtcNow().UtcDateTime;
+                return (notBefore is null || notBefore.Value - skew <= now) && expires is not null && expires.Value + skew > now;
+            },
+        };
+    });
+builder.Services.AddAuthorization();
+
+// Sign-in and sign-up are limited per client address to slow down password guessing.
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+});
+
 var app = builder.Build();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapOpenApi();
 app.MapBookingEndpoints();
+app.MapAccountEndpoints();
 
 if (app.Configuration.GetValue<bool>("Database:MigrateOnStart"))
 {
@@ -33,7 +79,9 @@ if (app.Configuration.GetValue<bool>("Database:MigrateOnStart"))
     await db.Database.MigrateAsync();
     if (app.Configuration.GetValue<bool>("Database:SeedDemo"))
     {
-        await DemoSeed.RunAsync(db);
+        var password = app.Configuration["Database:DemoPassword"]
+            ?? throw new InvalidOperationException("Database:SeedDemo needs Database:DemoPassword.");
+        await DemoSeed.RunAsync(db, scope.ServiceProvider.GetRequiredService<IPasswordHasher>(), password);
     }
 }
 

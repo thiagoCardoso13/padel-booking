@@ -8,8 +8,8 @@ public sealed record CourtAvailabilityResponse(Guid CourtId, string CourtName, I
 
 public sealed record AvailabilityResponse(DateOnly Date, IReadOnlyList<CourtAvailabilityResponse> Courts);
 
-/// <summary>Until sign-in exists (next phase) the player id is sent in the body.</summary>
-public sealed record CreateBookingRequest(Guid CourtId, Guid PlayerId, DateTimeOffset SlotStart);
+/// <summary>The player is the signed-in user, taken from the token.</summary>
+public sealed record CreateBookingRequest(Guid CourtId, DateTimeOffset SlotStart);
 
 public sealed record BookingResponse(
     Guid Id,
@@ -20,3 +20,11 @@ public sealed record BookingResponse(
     int PriceCents,
     string Status,
     DateTimeOffset HeldUntil);
+
+public sealed record RegisterRequest(string Name, string Email, string Password, decimal Level);
+
+public sealed record LoginRequest(string Email, string Password);
+
+public sealed record PlayerResponse(Guid Id, string Name, string Email, decimal Level, string Role);
+
+public sealed record AuthResponse(string Token, DateTimeOffset ExpiresAt, PlayerResponse Player);

@@ -7,8 +7,27 @@ public sealed class CreateBookingRequestValidator : AbstractValidator<CreateBook
     public CreateBookingRequestValidator()
     {
         RuleFor(x => x.CourtId).NotEmpty();
-        RuleFor(x => x.PlayerId).NotEmpty();
         RuleFor(x => x.SlotStart).NotEqual(default(DateTimeOffset)).WithMessage("'Slot Start' is required.");
+    }
+}
+
+public sealed class RegisterRequestValidator : AbstractValidator<RegisterRequest>
+{
+    public RegisterRequestValidator()
+    {
+        RuleFor(x => x.Name).NotEmpty().MinimumLength(2).MaximumLength(120);
+        RuleFor(x => x.Email).NotEmpty().MaximumLength(254).EmailAddress();
+        RuleFor(x => x.Password).NotEmpty().MinimumLength(10).MaximumLength(128);
+        RuleFor(x => x.Level).InclusiveBetween(1.0m, 7.0m).PrecisionScale(2, 1, ignoreTrailingZeros: true);
+    }
+}
+
+public sealed class LoginRequestValidator : AbstractValidator<LoginRequest>
+{
+    public LoginRequestValidator()
+    {
+        RuleFor(x => x.Email).NotEmpty().MaximumLength(254);
+        RuleFor(x => x.Password).NotEmpty().MaximumLength(128);
     }
 }
 

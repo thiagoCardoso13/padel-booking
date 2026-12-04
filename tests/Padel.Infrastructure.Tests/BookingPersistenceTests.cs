@@ -35,10 +35,10 @@ public class BookingPersistenceTests(PostgresFixture postgres)
         var database = await postgres.CreateDatabaseAsync(); // seeds once
         await using var db = database.NewContext();
 
-        await DemoSeed.RunAsync(db);
+        await DemoSeed.RunAsync(db, new IdentityPasswordHasher(), "test-password-123");
 
         Assert.Equal(4, await db.Courts.CountAsync());
-        Assert.Equal(4, await db.Players.CountAsync());
+        Assert.Equal(5, await db.Players.CountAsync());
     }
 
     [Fact]

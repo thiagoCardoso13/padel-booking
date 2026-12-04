@@ -20,6 +20,8 @@ public static class PersistenceSetup
         services.AddDbContext<PadelDbContext>((sp, o) => o.UseNpgsql(connectionString(sp)).UseSnakeCaseNamingConvention());
         services.AddScoped<IBookingRepository, BookingRepository>();
         services.AddScoped<IClubCatalog, ClubCatalog>();
+        services.AddScoped<IPlayerStore, PlayerStore>();
+        services.AddSingleton<IPasswordHasher, IdentityPasswordHasher>();
         return services;
     }
 }

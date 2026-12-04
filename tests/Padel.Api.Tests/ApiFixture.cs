@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
@@ -37,6 +38,8 @@ public sealed class PostgresFixture : IAsyncLifetime
                 ["ConnectionStrings:Padel"] = connection,
                 ["Database:MigrateOnStart"] = "true",
                 ["Database:SeedDemo"] = "true",
+                ["Database:DemoPassword"] = TestApi.DemoPassword,
+                ["Jwt:Key"] = TestApi.JwtKey,
             }));
             host.ConfigureServices(services =>
             {
@@ -49,7 +52,30 @@ public sealed class PostgresFixture : IAsyncLifetime
 
 public sealed class TestApi(WebApplicationFactory<Program> factory, FakeTimeProvider clock) : IAsyncDisposable
 {
+    public const string DemoPassword = "test-password-123";
+    public const string JwtKey = "test-signing-key-test-signing-key-0123456789";
+
+    private readonly List<HttpClient> _clients = [];
+
+    /// <summary>A client with no sign-in.</summary>
     public HttpClient Client { get; } = factory.CreateClient();
+
+    /// <summary>Signs in as a seeded account and returns a client that sends its token.</summary>
+    public async Task<HttpClient> AsAsync(string email)
+    {
+        var response = await Client.PostAsJsonAsync("/auth/login", new { email, password = DemoPassword });
+        response.EnsureSuccessStatusCode();
+        var token = (await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("token").GetString()!;
+        return WithToken(token);
+    }
+
+    public HttpClient WithToken(string token)
+    {
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        _clients.Add(client);
+        return client;
+    }
 
     public FakeTimeProvider Clock => clock;
 
@@ -58,6 +84,11 @@ public sealed class TestApi(WebApplicationFactory<Program> factory, FakeTimeProv
     public ValueTask DisposeAsync()
     {
         Client.Dispose();
+        foreach (var client in _clients)
+        {
+            client.Dispose();
+        }
+
         return factory.DisposeAsync();
     }
 }

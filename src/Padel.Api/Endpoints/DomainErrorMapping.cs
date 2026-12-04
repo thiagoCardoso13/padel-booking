@@ -11,7 +11,8 @@ internal static class DomainErrorMapping
         {
             DomainError.CourtNotFound or DomainError.PlayerNotFound or DomainError.BookingNotFound
                 => (StatusCodes.Status404NotFound, "Not found"),
-            DomainError.SlotTaken or DomainError.InvalidState or DomainError.HoldExpired
+            DomainError.InvalidCredentials => (StatusCodes.Status401Unauthorized, "Sign-in failed"),
+            DomainError.SlotTaken or DomainError.EmailTaken or DomainError.InvalidState or DomainError.HoldExpired
                 or DomainError.TooLateToCancel or DomainError.ConcurrentUpdate
                 => (StatusCodes.Status409Conflict, "Conflict"),
             _ => (StatusCodes.Status422UnprocessableEntity, "Request cannot be processed"),
@@ -26,6 +27,8 @@ internal static class DomainErrorMapping
 
     private static string Describe(DomainError error) => error switch
     {
+        DomainError.InvalidCredentials => "Wrong email or password.",
+        DomainError.EmailTaken => "That email is already registered.",
         DomainError.SlotTaken => "That court is already booked or held at that time.",
         DomainError.HoldExpired => "The 10-minute hold ran out. Pick the slot again.",
         DomainError.TooLateToCancel => "A confirmed booking can be cancelled up to 24 hours before it starts.",

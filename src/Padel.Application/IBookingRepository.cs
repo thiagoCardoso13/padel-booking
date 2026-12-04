@@ -13,6 +13,9 @@ public interface IBookingRepository
     /// <summary>Bookings that block the court at <paramref name="now"/> and overlap the window.</summary>
     Task<IReadOnlyList<Booking>> GetBlockingAsync(Guid courtId, Slot window, DateTimeOffset now, CancellationToken cancellationToken = default);
 
+    /// <summary>All bookings of one player, newest slot first.</summary>
+    Task<IReadOnlyList<Booking>> ListForPlayerAsync(Guid playerId, CancellationToken cancellationToken = default);
+
     Task<Booking?> FindAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>

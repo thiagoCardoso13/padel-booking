@@ -1,9 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using Padel.Application;
 using Padel.Domain;
 
 namespace Padel.Infrastructure.Persistence;
 
-/// <summary>Demo club with four courts and a few players. Safe to run more than once.</summary>
+/// <summary>Demo club with four courts, four players and an owner. Safe to run more than once.</summary>
 public static class DemoSeed
 {
     public static readonly IReadOnlyList<Court> Courts =
@@ -22,13 +23,25 @@ public static class DemoSeed
         new(Guid.Parse("b0000000-0000-0000-0000-000000000004"), "Pablo Ruiz", "pablo@example.com", 2.5m),
     ];
 
-    public static async Task RunAsync(PadelDbContext db, CancellationToken cancellationToken = default)
+    public static readonly Player Owner =
+        new(Guid.Parse("b0000000-0000-0000-0000-0000000000f1"), "Club Owner", "owner@example.com", 4.0m, PlayerRole.Owner);
+
+    /// <summary>All demo accounts share one password, chosen by the caller (never stored in code).</summary>
+    public static async Task RunAsync(PadelDbContext db, IPasswordHasher hasher, string demoPassword, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(hasher);
+        ArgumentException.ThrowIfNullOrWhiteSpace(demoPassword);
+
         var knownCourts = await db.Courts.Select(c => c.Id).ToListAsync(cancellationToken);
         db.Courts.AddRange(Courts.Where(c => !knownCourts.Contains(c.Id)));
+
         var knownPlayers = await db.Players.Select(p => p.Id).ToListAsync(cancellationToken);
-        db.Players.AddRange(Players.Where(p => !knownPlayers.Contains(p.Id)));
+        foreach (var player in Players.Append(Owner).Where(p => !knownPlayers.Contains(p.Id)))
+        {
+            db.Players.Add(player).Property(PadelDbContext.PasswordHash).CurrentValue = hasher.Hash(demoPassword);
+        }
+
         await db.SaveChangesAsync(cancellationToken);
     }
 }

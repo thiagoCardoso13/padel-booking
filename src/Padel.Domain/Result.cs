@@ -20,6 +20,8 @@ public enum DomainError
     PlayerNotFound,
     BookingNotFound,
     ConcurrentUpdate,
+    EmailTaken,
+    InvalidCredentials,
 }
 
 public readonly record struct Result(DomainError? Error)

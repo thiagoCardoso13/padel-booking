@@ -28,7 +28,7 @@ public sealed class PostgresFixture : IAsyncLifetime
         var database = new TestDatabase(connection);
         await using var db = database.NewContext();
         await db.Database.MigrateAsync();
-        await DemoSeed.RunAsync(db);
+        await DemoSeed.RunAsync(db, new IdentityPasswordHasher(), "test-password-123");
         return database;
     }
 }
