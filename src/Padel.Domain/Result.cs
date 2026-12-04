@@ -14,6 +14,7 @@ public enum DomainError
     AlreadyJoined,
     NotInMatch,
     OrganizerCannotLeave,
+    SlotTaken,
 }
 
 public readonly record struct Result(DomainError? Error)

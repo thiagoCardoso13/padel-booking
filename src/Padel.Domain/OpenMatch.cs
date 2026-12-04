@@ -21,6 +21,12 @@ public sealed class OpenMatch
 
     private readonly List<Guid> _players;
 
+    // Used by the ORM when it loads a row; the state comes from the stored columns.
+    private OpenMatch()
+    {
+        _players = [];
+    }
+
     private OpenMatch(Guid id, Slot slot, Guid organizerId, decimal levelFrom, decimal levelTo)
     {
         Id = id;

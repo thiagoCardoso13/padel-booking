@@ -1,0 +1,66 @@
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Padel.Application;
+using Padel.Domain;
+
+namespace Padel.Infrastructure.Persistence;
+
+public sealed class BookingRepository(PadelDbContext db) : IBookingRepository
+{
+    private const string ExclusionViolation = "23P01";
+
+    public async Task<Result> TryAddHoldAsync(Booking booking, DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(booking);
+
+        // Holds that ran out are marked first, so they free the slot. The database constraint
+        // only knows about stored status; time-based expiry is settled here, in the same
+        // transaction as the insert.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        var start = booking.Slot.Start;
+        var end = booking.Slot.End;
+        var courtId = booking.CourtId;
+        var nowUtc = now.ToUniversalTime();
+        await db.Bookings
+            .Where(b => b.CourtId == courtId
+                && b.Status == BookingStatus.Held
+                && b.HeldUntil <= nowUtc
+                && b.Slot.Start < end
+                && start < b.Slot.End)
+            .ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, BookingStatus.Expired), cancellationToken);
+
+        db.Bookings.Add(booking);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return Result.Ok;
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: ExclusionViolation })
+        {
+            db.Entry(booking).State = EntityState.Detached;
+            return Result.Fail(DomainError.SlotTaken);
+        }
+    }
+
+    public async Task<IReadOnlyList<Booking>> GetBlockingAsync(Guid courtId, Slot window, DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        var start = window.Start;
+        var end = window.End;
+        var nowUtc = now.ToUniversalTime();
+        return await db.Bookings
+            .AsNoTracking()
+            .Where(b => b.CourtId == courtId
+                && (b.Status == BookingStatus.Confirmed || (b.Status == BookingStatus.Held && b.HeldUntil > nowUtc))
+                && b.Slot.Start < end
+                && start < b.Slot.End)
+            .OrderBy(b => b.Slot.Start)
+            .ToListAsync(cancellationToken);
+    }
+
+    public Task<Booking?> FindAsync(Guid id, CancellationToken cancellationToken = default) =>
+        db.Bookings.FirstOrDefaultAsync(b => b.Id == id, cancellationToken);
+
+    public Task SaveChangesAsync(CancellationToken cancellationToken = default) => db.SaveChangesAsync(cancellationToken);
+}

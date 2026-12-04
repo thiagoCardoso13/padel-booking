@@ -17,6 +17,11 @@ public sealed class Booking
 {
     public static readonly TimeSpan DefaultHoldDuration = TimeSpan.FromMinutes(10);
 
+    // Used by the ORM when it loads a row; the state comes from the stored columns.
+    private Booking()
+    {
+    }
+
     private Booking(Guid id, Guid courtId, Guid playerId, Slot slot, Money price, DateTimeOffset createdAt, DateTimeOffset heldUntil)
     {
         Id = id;

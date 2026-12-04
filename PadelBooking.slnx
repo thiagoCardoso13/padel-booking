@@ -8,5 +8,6 @@
   <Folder Name="/tests/">
     <Project Path="tests/Padel.Api.Tests/Padel.Api.Tests.csproj" />
     <Project Path="tests/Padel.Domain.Tests/Padel.Domain.Tests.csproj" />
+    <Project Path="tests/Padel.Infrastructure.Tests/Padel.Infrastructure.Tests.csproj" />
   </Folder>
 </Solution>
