@@ -44,14 +44,14 @@ public class AuthApiTests(PostgresFixture postgres)
         var registered = await Register(api, password: "very-secret-pw");
         var registeredText = await registered.Content.ReadAsStringAsync();
         var loginText = await (await Login(api, "ana@example.com", "very-secret-pw")).Content.ReadAsStringAsync();
-        var me = api.WithToken(JsonDocument.Parse(loginText).RootElement.GetProperty("token").GetString()!);
+        var me = api.WithToken(JsonElement.Parse(loginText).GetProperty("token").GetString()!);
         var meText = await (await me.GetAsync("/me")).Content.ReadAsStringAsync();
 
         // The secret itself never comes back, and no field is named like a credential.
         foreach (var text in new[] { registeredText, loginText, meText })
         {
             Assert.DoesNotContain("very-secret-pw", text, StringComparison.Ordinal);
-            Assert.All(FieldNames(JsonDocument.Parse(text).RootElement), name =>
+            Assert.All(FieldNames(JsonElement.Parse(text)), name =>
             {
                 Assert.DoesNotContain("password", name, StringComparison.OrdinalIgnoreCase);
                 Assert.DoesNotContain("hash", name, StringComparison.OrdinalIgnoreCase);
