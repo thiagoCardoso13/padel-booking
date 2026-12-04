@@ -62,5 +62,16 @@ public sealed class BookingRepository(PadelDbContext db) : IBookingRepository
     public Task<Booking?> FindAsync(Guid id, CancellationToken cancellationToken = default) =>
         db.Bookings.FirstOrDefaultAsync(b => b.Id == id, cancellationToken);
 
-    public Task SaveChangesAsync(CancellationToken cancellationToken = default) => db.SaveChangesAsync(cancellationToken);
+    public async Task<Result> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return Result.Ok;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Result.Fail(DomainError.ConcurrentUpdate);
+        }
+    }
 }

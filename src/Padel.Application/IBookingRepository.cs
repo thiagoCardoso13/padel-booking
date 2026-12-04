@@ -15,6 +15,9 @@ public interface IBookingRepository
 
     Task<Booking?> FindAsync(Guid id, CancellationToken cancellationToken = default);
 
-    /// <summary>Saves changes made to loaded bookings (confirm, cancel, expire).</summary>
-    Task SaveChangesAsync(CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Saves changes made to loaded bookings (confirm, cancel, expire). Fails with
+    /// <see cref="DomainError.ConcurrentUpdate"/> when someone else changed the same booking first.
+    /// </summary>
+    Task<Result> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

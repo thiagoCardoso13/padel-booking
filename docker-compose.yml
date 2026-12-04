@@ -1,0 +1,15 @@
+# Local PostgreSQL for development. The API reads ConnectionStrings:Padel (see appsettings.Development.json).
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: padel
+    ports:
+      - "5432:5432"
+    volumes:
+      - padel-data:/var/lib/postgresql/data
+
+volumes:
+  padel-data:

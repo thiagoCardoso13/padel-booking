@@ -12,11 +12,14 @@ public static class PersistenceSetup
             .UseSnakeCaseNamingConvention()
             .Options;
 
-    public static IServiceCollection AddPersistence(this IServiceCollection services, string connectionString)
+    /// <summary>The connection string is read when the context is first built, so host overrides (tests, env) apply.</summary>
+    public static IServiceCollection AddPersistence(this IServiceCollection services, Func<IServiceProvider, string> connectionString)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddDbContext<PadelDbContext>(o => o.UseNpgsql(connectionString).UseSnakeCaseNamingConvention());
+        ArgumentNullException.ThrowIfNull(connectionString);
+        services.AddDbContext<PadelDbContext>((sp, o) => o.UseNpgsql(connectionString(sp)).UseSnakeCaseNamingConvention());
         services.AddScoped<IBookingRepository, BookingRepository>();
+        services.AddScoped<IClubCatalog, ClubCatalog>();
         return services;
     }
 }

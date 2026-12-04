@@ -15,6 +15,11 @@ public enum DomainError
     NotInMatch,
     OrganizerCannotLeave,
     SlotTaken,
+    InvalidSlot,
+    CourtNotFound,
+    PlayerNotFound,
+    BookingNotFound,
+    ConcurrentUpdate,
 }
 
 public readonly record struct Result(DomainError? Error)

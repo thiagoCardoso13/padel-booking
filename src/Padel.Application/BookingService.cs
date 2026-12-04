@@ -1,0 +1,124 @@
+using Padel.Domain;
+
+namespace Padel.Application;
+
+public sealed record SlotAvailability(Slot Slot, Money Price, bool Available);
+
+public sealed record CourtAvailability(Court Court, IReadOnlyList<SlotAvailability> Slots);
+
+public sealed class BookingService(IBookingRepository bookings, IClubCatalog catalog, ClubSettings club, TimeProvider clock)
+{
+    public async Task<IReadOnlyList<Court>> ListCourtsAsync(CancellationToken cancellationToken = default) =>
+        await catalog.ListCourtsAsync(cancellationToken);
+
+    /// <summary>Every court's slots for one local day, each marked free or not. Past slots are not free.</summary>
+    public async Task<Result<IReadOnlyList<CourtAvailability>>> GetAvailabilityAsync(DateOnly date, CancellationToken cancellationToken = default)
+    {
+        var now = clock.GetUtcNow();
+        if (!IsBookableDate(date, now))
+        {
+            return Result<IReadOnlyList<CourtAvailability>>.Fail(DomainError.InvalidSlot);
+        }
+
+        var slots = club.Schedule.SlotsFor(date);
+        var courts = await catalog.ListCourtsAsync(cancellationToken);
+        var result = new List<CourtAvailability>();
+        if (slots.Count == 0)
+        {
+            result.AddRange(courts.Select(c => new CourtAvailability(c, [])));
+            return Result<IReadOnlyList<CourtAvailability>>.Ok(result);
+        }
+
+        var window = new Slot(slots[0].Start, slots[^1].End);
+        foreach (var court in courts)
+        {
+            var blocking = await bookings.GetBlockingAsync(court.Id, window, now, cancellationToken);
+            var items = slots
+                .Select(s => new SlotAvailability(
+                    s,
+                    club.Prices.PriceFor(s, club.Schedule.TimeZone),
+                    s.Start > now && !blocking.Any(b => b.Slot.Overlaps(s))))
+                .ToList();
+            result.Add(new CourtAvailability(court, items));
+        }
+
+        return Result<IReadOnlyList<CourtAvailability>>.Ok(result);
+    }
+
+    /// <summary>Holds a slot for ten minutes. The start must be one of the club's real slots.</summary>
+    public async Task<Result<Booking>> HoldAsync(Guid courtId, Guid playerId, DateTimeOffset slotStart, CancellationToken cancellationToken = default)
+    {
+        var now = clock.GetUtcNow();
+        var courts = await catalog.ListCourtsAsync(cancellationToken);
+        if (courts.All(c => c.Id != courtId))
+        {
+            return Result<Booking>.Fail(DomainError.CourtNotFound);
+        }
+
+        if (!await catalog.PlayerExistsAsync(playerId, cancellationToken))
+        {
+            return Result<Booking>.Fail(DomainError.PlayerNotFound);
+        }
+
+        var start = slotStart.ToUniversalTime();
+        var localDate = DateOnly.FromDateTime(ClubTime.ToLocal(club.Schedule.TimeZone, start).DateTime);
+        if (!IsBookableDate(localDate, now) || club.Schedule.SlotsFor(localDate).All(s => s.Start != start))
+        {
+            return Result<Booking>.Fail(DomainError.InvalidSlot);
+        }
+
+        var slot = club.Schedule.SlotsFor(localDate).First(s => s.Start == start);
+        var hold = Booking.Hold(courtId, playerId, slot, club.Prices.PriceFor(slot, club.Schedule.TimeZone), now);
+        if (!hold.IsSuccess)
+        {
+            return hold;
+        }
+
+        var stored = await bookings.TryAddHoldAsync(hold.Value, now, cancellationToken);
+        return stored.IsSuccess ? hold : Result<Booking>.Fail(stored.Error!.Value);
+    }
+
+    public Task<Result<Booking>> ConfirmAsync(Guid bookingId, CancellationToken cancellationToken = default) =>
+        ChangeAsync(bookingId, (booking, now) => booking.Confirm(now), cancellationToken);
+
+    public Task<Result<Booking>> CancelAsync(Guid bookingId, CancellationToken cancellationToken = default) =>
+        ChangeAsync(bookingId, (booking, now) => booking.Cancel(now, club.Cancellation), cancellationToken);
+
+    public async Task<Result<Booking>> GetAsync(Guid bookingId, CancellationToken cancellationToken = default)
+    {
+        var booking = await bookings.FindAsync(bookingId, cancellationToken);
+        return booking is null ? Result<Booking>.Fail(DomainError.BookingNotFound) : Result<Booking>.Ok(booking);
+    }
+
+    public BookingStatus StatusOf(Booking booking)
+    {
+        ArgumentNullException.ThrowIfNull(booking);
+        return booking.StatusAt(clock.GetUtcNow());
+    }
+
+    private async Task<Result<Booking>> ChangeAsync(Guid bookingId, Func<Booking, DateTimeOffset, Result> change, CancellationToken cancellationToken)
+    {
+        var booking = await bookings.FindAsync(bookingId, cancellationToken);
+        if (booking is null)
+        {
+            return Result<Booking>.Fail(DomainError.BookingNotFound);
+        }
+
+        var outcome = change(booking, clock.GetUtcNow());
+
+        // Saved even when the change failed: a confirm that finds the hold lapsed marks it Expired.
+        var saved = await bookings.SaveChangesAsync(cancellationToken);
+        if (!saved.IsSuccess)
+        {
+            return Result<Booking>.Fail(saved.Error!.Value);
+        }
+
+        return outcome.IsSuccess ? Result<Booking>.Ok(booking) : Result<Booking>.Fail(outcome.Error!.Value);
+    }
+
+    private bool IsBookableDate(DateOnly date, DateTimeOffset now)
+    {
+        var today = DateOnly.FromDateTime(ClubTime.ToLocal(club.Schedule.TimeZone, now).DateTime);
+        return date >= today && date <= today.AddDays(club.BookingHorizonDays);
+    }
+}
