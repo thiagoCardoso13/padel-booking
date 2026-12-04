@@ -2,7 +2,26 @@
 
 Court booking for a padel club: 90-minute slots, peak pricing, 10-minute holds, and open matches that fill up to four players.
 
-**Status:** work in progress (phase 8, end-to-end tests and deploy files done; going live next). See [docs/PLAN.md](docs/PLAN.md).
+**Live demo:** https://padel-booking-dusky.vercel.app (create a free account to try it; the API runs on a free instance, so the first request after a quiet period can take about a minute). API description: https://padel-booking-api-tkt2.onrender.com/openapi/v1.json
+
+![Demo: hold a court, confirm it, publish an open match](docs/demo.gif)
+
+**Status:** complete. Plan and phases in [docs/PLAN.md](docs/PLAN.md).
+
+## What is hard here
+
+- **Two people, one slot.** A PostgreSQL exclusion constraint (`btree_gist`) makes overlapping bookings on a court impossible, whatever the application does. A lock per court serializes writers, because concurrent inserts into an exclusion constraint can deadlock (found by a stress test, fixed, and kept as a test).
+- **Holds without a job.** A 10-minute hold blocks a slot only until it lapses; reads and writes treat a lapsed hold as free, so nothing depends on a scheduler being on time.
+- **Open matches.** Up to four players, a level range, and an automatic release 12 hours before the start if the match is not full. Taking the last seat is safe under a race (optimistic concurrency, retry, then the rules decide).
+- **Mail that is never lost or false.** An outbox table stores each message in the same transaction as the change that caused it; a worker sends it later with retries.
+- **Time zones.** Slots follow club time (Madrid), including the daylight-saving nights.
+
+## Trade-offs
+
+- The token lives in `sessionStorage` (see the web app notes below); an httpOnly cookie is the next step for a real product.
+- Prices and opening hours are in code; the owner cannot edit them or block a court from the UI.
+- Mail goes to the log by default; the Resend sender is tested against a fake HTTP server only.
+- Free-tier hosting: the API sleeps when idle.
 
 ## Stack
 
