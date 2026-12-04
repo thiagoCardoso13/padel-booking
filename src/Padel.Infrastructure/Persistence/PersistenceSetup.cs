@@ -8,7 +8,7 @@ public static class PersistenceSetup
 {
     public static DbContextOptions<PadelDbContext> Options(string connectionString) =>
         new DbContextOptionsBuilder<PadelDbContext>()
-            .UseNpgsql(connectionString)
+            .UseNpgsql(ConnectionStrings.Normalize(connectionString))
             .UseSnakeCaseNamingConvention()
             .Options;
 
@@ -17,7 +17,7 @@ public static class PersistenceSetup
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(connectionString);
-        services.AddDbContext<PadelDbContext>((sp, o) => o.UseNpgsql(connectionString(sp)).UseSnakeCaseNamingConvention());
+        services.AddDbContext<PadelDbContext>((sp, o) => o.UseNpgsql(ConnectionStrings.Normalize(connectionString(sp))).UseSnakeCaseNamingConvention());
         services.AddScoped<IBookingRepository, BookingRepository>();
         services.AddScoped<IMatchRepository, MatchRepository>();
         services.AddScoped<IClubCatalog, ClubCatalog>();
