@@ -1,4 +1,6 @@
-# Local PostgreSQL for development. The API reads ConnectionStrings:Padel (see appsettings.Development.json).
+# Local stack. `docker compose up -d db` is enough for development (the API then runs with dotnet run);
+# `docker compose --profile full up -d --build` also runs the API from its production image.
+# Every secret below is a throwaway value for this machine only.
 services:
   db:
     image: postgres:17-alpine
@@ -10,6 +12,29 @@ services:
       - "5432:5432"
     volumes:
       - padel-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d padel"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    profiles: ["full"]
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Padel: Host=db;Database=padel;Username=postgres;Password=postgres
+      Jwt__Key: local-compose-signing-key-not-a-secret-0123456789
+      Database__SeedDemo: "true"
+      Database__DemoPassword: local-demo-password-1
+      Cors__AllowedOrigins__0: http://localhost:5173
+      Cors__AllowedOrigins__1: http://localhost:4173
+      # The e2e tests sign in many times from one address.
+      RateLimit__AuthPerMinute: "1000"
+    ports:
+      - "5080:8080"
 
 volumes:
   padel-data:

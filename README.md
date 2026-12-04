@@ -2,7 +2,7 @@
 
 Court booking for a padel club: 90-minute slots, peak pricing, 10-minute holds, and open matches that fill up to four players.
 
-**Status:** work in progress (phase 7, background jobs and email done; end-to-end tests and deploy next). See [docs/PLAN.md](docs/PLAN.md).
+**Status:** work in progress (phase 8, end-to-end tests and deploy files done; going live next). See [docs/PLAN.md](docs/PLAN.md).
 
 ## Stack
 
@@ -53,6 +53,15 @@ A booking made less than a day before it starts gets its reminder on the next ro
 **Web app.** Pick a day, see each court's slots with peak prices, hold one (a 10-minute countdown runs on the booking page), confirm or release it, publish a match on it, or join someone else's from the matches board (filtered by your level). The owner has a day agenda with a two-step cancel. The token is kept in `sessionStorage`: it disappears when the tab closes and is never sent to other sites, but a script injected into the page could read it. An httpOnly cookie would avoid that and is the usual next step for a real product; here the app has no user-supplied HTML, so the simpler option was chosen. If the server rejects the token (expired, or the key changed), the app signs out. Dev: Vite proxies `/api` to the API on port 5080; a deployed build sets `VITE_API_URL` and the API allows that origin through `Cors__AllowedOrigins`.
 
 Not built: the owner cannot block a court or edit the price table from the UI (prices live in code).
+
+**End-to-end tests.** `e2e/` drives a real Chromium (Playwright) against PostgreSQL, the API from its Docker image and the production build of the web app: sign in and out, hold-confirm-cancel, two players racing for one slot, joining and leaving a match, the owner freeing a court, and closed pages. Run them with:
+
+```bash
+docker compose --profile full up -d --build
+cd e2e && npm install && npx playwright install chromium && npx playwright test
+```
+
+Deploying (Neon + Render + Vercel, all free): see [docs/DEPLOY.md](docs/DEPLOY.md).
 
 The .NET tests start a real PostgreSQL in Docker (Testcontainers), so Docker must be running.
 
