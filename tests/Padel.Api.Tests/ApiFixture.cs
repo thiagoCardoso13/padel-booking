@@ -19,7 +19,7 @@ public sealed class PostgresFixture : IAsyncLifetime
     public async Task DisposeAsync() => await _container.DisposeAsync();
 
     /// <param name="authPerMinute">Sign-in limit; tests that sign in many players raise it.</param>
-    public async Task<TestApi> StartApiAsync(int authPerMinute = 1000)
+    public async Task<TestApi> StartApiAsync(int authPerMinute = 1000, bool worker = false)
     {
         var name = "t_" + Guid.NewGuid().ToString("N");
         await using (var admin = new NpgsqlConnection(_container.GetConnectionString()))
@@ -32,6 +32,7 @@ public sealed class PostgresFixture : IAsyncLifetime
         var connection = new NpgsqlConnectionStringBuilder(_container.GetConnectionString()) { Database = name }.ConnectionString;
         // A Wednesday, noon UTC (13:00 in Madrid).
         var clock = new FakeTimeProvider(new DateTimeOffset(2027, 2, 10, 12, 0, 0, TimeSpan.Zero));
+        var mail = new RecordingMailSender();
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
         {
             host.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
@@ -42,18 +43,59 @@ public sealed class PostgresFixture : IAsyncLifetime
                 ["Database:DemoPassword"] = TestApi.DemoPassword,
                 ["Jwt:Key"] = TestApi.JwtKey,
                 ["Cors:AllowedOrigins:0"] = "https://app.example",
+                ["Worker:Enabled"] = worker ? "true" : "false",
+                ["Worker:IntervalSeconds"] = "60",
                 ["RateLimit:AuthPerMinute"] = authPerMinute.ToString(System.Globalization.CultureInfo.InvariantCulture),
             }));
             host.ConfigureServices(services =>
             {
                 services.AddSingleton<TimeProvider>(clock);
+                services.AddSingleton(mail);
+                services.AddSingleton<Padel.Application.IMailSender>(mail);
             });
         });
-        return new TestApi(factory, clock);
+        return new TestApi(factory, clock, mail);
     }
 }
 
-public sealed class TestApi(WebApplicationFactory<Program> factory, FakeTimeProvider clock) : IAsyncDisposable
+/// <summary>Keeps mails in memory so tests can read them; can be told to fail.</summary>
+public sealed class RecordingMailSender : Padel.Application.IMailSender
+{
+    private readonly List<Padel.Application.MailMessage> _sent = [];
+    private readonly object _gate = new();
+
+    /// <summary>How many of the next sends throw.</summary>
+    public int FailNext { get; set; }
+
+    public IReadOnlyList<Padel.Application.MailMessage> Sent
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _sent];
+            }
+        }
+    }
+
+    public Task SendAsync(Padel.Application.MailMessage message, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            if (FailNext > 0)
+            {
+                FailNext--;
+                throw new HttpRequestException("mail outage");
+            }
+
+            _sent.Add(message);
+        }
+
+        return Task.CompletedTask;
+    }
+}
+
+public sealed class TestApi(WebApplicationFactory<Program> factory, FakeTimeProvider clock, RecordingMailSender mail) : IAsyncDisposable
 {
     public const string DemoPassword = "test-password-123";
     public const string JwtKey = "test-signing-key-test-signing-key-0123456789";
@@ -90,6 +132,15 @@ public sealed class TestApi(WebApplicationFactory<Program> factory, FakeTimeProv
     }
 
     public FakeTimeProvider Clock => clock;
+
+    public RecordingMailSender Mail => mail;
+
+    /// <summary>One round of the background work, run by hand so tests do not wait for a timer.</summary>
+    public async Task<Padel.Application.MaintenanceReport> RunMaintenanceAsync()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<Padel.Application.MaintenanceService>().RunAsync();
+    }
 
     public IServiceProvider Services => factory.Services;
 

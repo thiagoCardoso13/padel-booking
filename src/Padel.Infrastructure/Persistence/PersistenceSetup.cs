@@ -22,6 +22,7 @@ public static class PersistenceSetup
         services.AddScoped<IMatchRepository, MatchRepository>();
         services.AddScoped<IClubCatalog, ClubCatalog>();
         services.AddScoped<IPlayerStore, PlayerStore>();
+        services.AddScoped<INotificationOutbox, NotificationOutbox>();
         services.AddSingleton<IPasswordHasher, IdentityPasswordHasher>();
         return services;
     }

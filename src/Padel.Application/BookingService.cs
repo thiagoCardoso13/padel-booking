@@ -116,7 +116,7 @@ public sealed class BookingService(IBookingRepository bookings, IClubCatalog cat
                 if (cancelled.IsSuccess)
                 {
                     // A match on this booking goes with it; both are saved together below.
-                    await matches.CancelForBookingAsync(booking.Id, ct);
+                    await matches.CancelForBookingAsync(booking.Id, actor.PlayerId, ct);
                 }
 
                 return cancelled;

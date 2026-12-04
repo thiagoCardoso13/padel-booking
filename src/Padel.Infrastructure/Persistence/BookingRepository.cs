@@ -50,6 +50,24 @@ public sealed class BookingRepository(PadelDbContext db) : IBookingRepository
         }
     }
 
+    public async Task<int> ExpireLapsedHoldsAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        var nowUtc = now.ToUniversalTime();
+        return await db.Bookings
+            .Where(b => b.Status == BookingStatus.Held && b.HeldUntil <= nowUtc)
+            .ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, BookingStatus.Expired), cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<Booking>> ListConfirmedStartingAsync(DateTimeOffset after, DateTimeOffset until, CancellationToken cancellationToken = default)
+    {
+        var fromUtc = after.ToUniversalTime();
+        var toUtc = until.ToUniversalTime();
+        return await db.Bookings.AsNoTracking()
+            .Where(b => b.Status == BookingStatus.Confirmed && b.Slot.Start > fromUtc && b.Slot.Start <= toUtc)
+            .OrderBy(b => b.Slot.Start)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<Booking>> GetBlockingAsync(Guid courtId, Slot window, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         var start = window.Start;

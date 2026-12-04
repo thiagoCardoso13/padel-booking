@@ -15,6 +15,8 @@ public sealed class MatchService(
     IBookingRepository bookings,
     IPlayerStore players,
     IClubCatalog catalog,
+    INotificationOutbox outbox,
+    Messages messages,
     TimeProvider clock)
 {
     private const int JoinAttempts = 4;
@@ -75,13 +77,18 @@ public sealed class MatchService(
             return Result<MatchView>.Fail(DomainError.PlayerNotFound);
         }
 
-        return await ChangeAsync(matchId, (match, now) => match.Join(player.Id, player.Level, now), cancellationToken);
+        // The fourth player tells everyone the match is on.
+        return await ChangeAsync(
+            matchId,
+            (match, now) => match.Join(player.Id, player.Level, now),
+            (match, court, now) => match.Status == MatchStatus.Full ? match.Players.Select(id => messages.MatchFull(id, match, court, now)) : [],
+            cancellationToken);
     }
 
     public Task<Result<MatchView>> LeaveAsync(Actor actor, Guid matchId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(actor);
-        return ChangeAsync(matchId, (match, now) => match.Leave(actor.PlayerId, now), cancellationToken);
+        return ChangeAsync(matchId, (match, now) => match.Leave(actor.PlayerId, now), (_, _, _) => [], cancellationToken);
     }
 
     /// <summary>The organizer (or the owner) withdraws the match. The booking stays with the organizer.</summary>
@@ -99,17 +106,31 @@ public sealed class MatchService(
             return Result<MatchView>.Fail(DomainError.MatchNotFound);
         }
 
-        return await ChangeAsync(matchId, (m, now) => m.Cancel(now), cancellationToken);
+        return await ChangeAsync(
+            matchId,
+            (m, now) => m.Cancel(now),
+            (m, court, now) => m.Players.Where(id => id != actor.PlayerId).Select(id => messages.MatchCancelled(id, m, court, now)),
+            cancellationToken);
     }
 
     /// <summary>
     /// Cancels the match of a booking that is being cancelled. Changes are tracked, not saved:
     /// the caller saves them together with the booking.
     /// </summary>
-    public async Task CancelForBookingAsync(Guid bookingId, CancellationToken cancellationToken = default)
+    public async Task CancelForBookingAsync(Guid bookingId, Guid cancelledBy, CancellationToken cancellationToken = default)
     {
         var match = await matches.FindByBookingAsync(bookingId, cancellationToken);
-        match?.Cancel(clock.GetUtcNow());
+        var now = clock.GetUtcNow();
+        if (match is null || !match.Cancel(now).IsSuccess)
+        {
+            return;
+        }
+
+        var court = await CourtNameAsync(match.CourtId, cancellationToken);
+        foreach (var id in match.Players.Where(id => id != cancelledBy))
+        {
+            outbox.Queue(messages.MatchCancelled(id, match, court, now));
+        }
     }
 
     /// <summary>
@@ -136,6 +157,12 @@ public sealed class MatchService(
 
             var booking = await bookings.FindAsync(match.BookingId, cancellationToken);
             booking?.Cancel(now, CancellationPolicy.Unrestricted);
+            var court = await CourtNameAsync(match.CourtId, cancellationToken);
+            foreach (var id in match.Players)
+            {
+                outbox.Queue(messages.MatchReleased(id, match, court, now));
+            }
+
             released++;
         }
 
@@ -144,7 +171,14 @@ public sealed class MatchService(
         return saved.IsSuccess ? released : 0;
     }
 
-    private async Task<Result<MatchView>> ChangeAsync(Guid matchId, Func<OpenMatch, DateTimeOffset, Result> change, CancellationToken cancellationToken)
+    private async Task<string> CourtNameAsync(Guid courtId, CancellationToken cancellationToken) =>
+        (await catalog.ListCourtsAsync(cancellationToken)).FirstOrDefault(c => c.Id == courtId)?.Name ?? "the court";
+
+    private async Task<Result<MatchView>> ChangeAsync(
+        Guid matchId,
+        Func<OpenMatch, DateTimeOffset, Result> change,
+        Func<OpenMatch, string, DateTimeOffset, IEnumerable<Notification>> notify,
+        CancellationToken cancellationToken)
     {
         for (var attempt = 0; attempt < JoinAttempts; attempt++)
         {
@@ -155,10 +189,18 @@ public sealed class MatchService(
                 return Result<MatchView>.Fail(DomainError.MatchNotFound);
             }
 
-            var outcome = change(match, clock.GetUtcNow());
+            var now = clock.GetUtcNow();
+            var outcome = change(match, now);
             if (!outcome.IsSuccess)
             {
                 return Result<MatchView>.Fail(outcome.Error!.Value);
+            }
+
+            // Queued before the save so the message is stored in the same transaction as the change.
+            var court = await CourtNameAsync(match.CourtId, cancellationToken);
+            foreach (var message in notify(match, court, now).ToList())
+            {
+                outbox.Queue(message);
             }
 
             var saved = await matches.SaveChangesAsync(cancellationToken);

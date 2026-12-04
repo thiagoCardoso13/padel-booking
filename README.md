@@ -2,7 +2,7 @@
 
 Court booking for a padel club: 90-minute slots, peak pricing, 10-minute holds, and open matches that fill up to four players.
 
-**Status:** work in progress (phase 6, web app done; background jobs and deploy next). See [docs/PLAN.md](docs/PLAN.md).
+**Status:** work in progress (phase 7, background jobs and email done; end-to-end tests and deploy next). See [docs/PLAN.md](docs/PLAN.md).
 
 ## Stack
 
@@ -45,6 +45,10 @@ Failures are ProblemDetails with a stable `code` (`SlotTaken`, `HoldExpired`, `T
 **Sign-in.** JWT bearer tokens (HS256, 8 hours). Passwords are hashed with PBKDF2 and a random salt; a wrong password and an unknown email answer identically; sign-in and sign-up are limited to 10 tries a minute per address. A booking always belongs to the signed-in player, and another player's booking looks like a missing one (404). The club owner account can see the day's agenda and cancel any booking at any time (the 24-hour notice applies to players only). Sign-up never creates owners.
 
 **Configuration.** `Jwt:Key` (at least 32 characters) is required and the app will not start without it. For local development the demo club comes with `lucia@example.com`, `marc@example.com`, `irene@example.com`, `pablo@example.com` and `owner@example.com`, all with the development-only password from `appsettings.Development.json`. A deployment must set its own `Jwt__Key` and, if it seeds the demo, `Database__DemoPassword`.
+
+**Background work and email.** A hosted worker repeats one round every minute (`Worker:Enabled`, `Worker:IntervalSeconds`): release matches that are not full 12 hours before the start, mark lapsed holds as expired in storage, queue a reminder 24 hours before each booking, and send waiting mail. Messages go through an outbox table: a message is stored in the same transaction as the change that caused it (a match filled, released or cancelled), so it is never lost and never sent for something that did not happen. A failed send is retried on the next round, up to five times, and one bad send does not hold up the others. Reminders have a unique key per person and booking, so repeating a round never doubles them. Reads still release due matches and ignore lapsed holds, so the worker being late or down never leaves a court stuck. Mail goes to the log by default; set `Mail__Provider=Resend`, `Mail__ApiKey` and `Mail__From` (a verified sender) to send for real. The worker uses the injected clock, so tests move time instead of waiting.
+
+A booking made less than a day before it starts gets its reminder on the next round, right after it is confirmed.
 
 **Web app.** Pick a day, see each court's slots with peak prices, hold one (a 10-minute countdown runs on the booking page), confirm or release it, publish a match on it, or join someone else's from the matches board (filtered by your level). The owner has a day agenda with a two-step cancel. The token is kept in `sessionStorage`: it disappears when the tab closes and is never sent to other sites, but a script injected into the page could read it. An httpOnly cookie would avoid that and is the usual next step for a real product; here the app has no user-supplied HTML, so the simpler option was chosen. If the server rejects the token (expired, or the key changed), the app signs out. Dev: Vite proxies `/api` to the API on port 5080; a deployed build sets `VITE_API_URL` and the API allows that origin through `Cors__AllowedOrigins`.
 

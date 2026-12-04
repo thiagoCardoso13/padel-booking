@@ -8,6 +8,7 @@ using Microsoft.IdentityModel.Tokens;
 using Padel.Api;
 using Padel.Api.Endpoints;
 using Padel.Application;
+using Padel.Infrastructure.Mail;
 using Padel.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -16,7 +17,25 @@ builder.Services.AddPersistence(sp => sp.GetRequiredService<IConfiguration>().Ge
     ?? throw new InvalidOperationException("Set ConnectionStrings:Padel (PostgreSQL)."));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(ClubSettings.Default());
+builder.Services.AddSingleton<Messages>();
 builder.Services.AddScoped<MatchService>();
+builder.Services.AddScoped<MaintenanceService>();
+builder.Services.AddOptions<WorkerOptions>().BindConfiguration(WorkerOptions.Section);
+builder.Services.AddHostedService<MaintenanceWorker>();
+
+// Mail: the log in development, Resend when Mail:Provider is "Resend" (needs Mail:ApiKey and Mail:From).
+if (builder.Configuration["Mail:Provider"] == "Resend")
+{
+    builder.Services.AddOptions<ResendOptions>().BindConfiguration(ResendOptions.Section)
+        .Validate(o => !string.IsNullOrWhiteSpace(o.ApiKey) && !string.IsNullOrWhiteSpace(o.From), "Mail:ApiKey and Mail:From are required for Resend.")
+        .ValidateOnStart();
+    builder.Services.AddHttpClient<IMailSender, ResendMailSender>();
+}
+else
+{
+    builder.Services.AddSingleton<IMailSender, ConsoleMailSender>();
+}
+
 builder.Services.AddScoped<BookingService>();
 builder.Services.AddScoped<AccountService>();
 builder.Services.AddSingleton<TokenService>();

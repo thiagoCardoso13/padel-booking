@@ -21,6 +21,12 @@ public interface IBookingRepository
 
     Task<IReadOnlyList<Booking>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default);
 
+    /// <summary>Marks holds whose time ran out as Expired. Returns how many. Reads already treat them as expired; this tidies the stored status.</summary>
+    Task<int> ExpireLapsedHoldsAsync(DateTimeOffset now, CancellationToken cancellationToken = default);
+
+    /// <summary>Confirmed bookings that start after <paramref name="after"/> and no later than <paramref name="until"/>.</summary>
+    Task<IReadOnlyList<Booking>> ListConfirmedStartingAsync(DateTimeOffset after, DateTimeOffset until, CancellationToken cancellationToken = default);
+
     Task<Booking?> FindAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>

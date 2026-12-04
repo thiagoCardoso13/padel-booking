@@ -16,6 +16,8 @@ public sealed class PadelDbContext(DbContextOptions<PadelDbContext> options) : D
 
     public DbSet<OpenMatch> OpenMatches => Set<OpenMatch>();
 
+    public DbSet<Notification> Notifications => Set<Notification>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
@@ -56,6 +58,19 @@ public sealed class PadelDbContext(DbContextOptions<PadelDbContext> options) : D
             b.HasOne<Player>().WithMany().HasForeignKey(x => x.PlayerId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => x.PlayerId);
             AddRowVersion(b);
+        });
+
+        modelBuilder.Entity<Notification>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Kind).HasConversion<string>().HasMaxLength(24);
+            b.Property(x => x.Subject).HasMaxLength(200);
+            b.Property(x => x.Body).HasMaxLength(2000);
+            b.Property(x => x.DedupKey).HasMaxLength(120);
+            b.Property(x => x.LastError).HasMaxLength(300);
+            b.HasIndex(x => x.DedupKey).IsUnique();
+            b.HasIndex(x => x.SentAt);
+            b.HasOne<Player>().WithMany().HasForeignKey(x => x.PlayerId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<OpenMatch>(b =>
