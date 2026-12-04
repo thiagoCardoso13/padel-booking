@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Padel.Api/Padel.Api.csproj" />
+    <Project Path="src/Padel.Application/Padel.Application.csproj" />
+    <Project Path="src/Padel.Domain/Padel.Domain.csproj" />
+    <Project Path="src/Padel.Infrastructure/Padel.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Padel.Api.Tests/Padel.Api.Tests.csproj" />
+    <Project Path="tests/Padel.Domain.Tests/Padel.Domain.Tests.csproj" />
+  </Folder>
+</Solution>
