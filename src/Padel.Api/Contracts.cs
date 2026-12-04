@@ -48,3 +48,15 @@ public sealed record MatchResponse(
     int PricePerPlayerCents,
     bool Joined,
     IReadOnlyList<MatchPlayerResponse> Players);
+
+public sealed record AgendaEntryResponse(
+    Guid BookingId,
+    Guid CourtId,
+    string CourtName,
+    string PlayerName,
+    DateTimeOffset SlotStart,
+    DateTimeOffset SlotEnd,
+    int PriceCents,
+    string Status);
+
+public sealed record AgendaResponse(DateOnly Date, IReadOnlyList<AgendaEntryResponse> Entries);

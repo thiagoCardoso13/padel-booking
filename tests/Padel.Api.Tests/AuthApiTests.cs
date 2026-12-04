@@ -41,14 +41,28 @@ public class AuthApiTests(PostgresFixture postgres)
     {
         await using var api = await postgres.StartApiAsync();
 
-        var text = await (await Register(api, password: "very-secret-pw")).Content.ReadAsStringAsync();
-        var login = await (await Login(api, "ana@example.com", "very-secret-pw")).Content.ReadAsStringAsync();
+        var registered = await Register(api, password: "very-secret-pw");
+        var registeredText = await registered.Content.ReadAsStringAsync();
+        var loginText = await (await Login(api, "ana@example.com", "very-secret-pw")).Content.ReadAsStringAsync();
+        var me = api.WithToken(JsonDocument.Parse(loginText).RootElement.GetProperty("token").GetString()!);
+        var meText = await (await me.GetAsync("/me")).Content.ReadAsStringAsync();
 
-        Assert.DoesNotContain("very-secret-pw", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("password", text, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("hash", text, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("very-secret-pw", login, StringComparison.Ordinal);
+        // The secret itself never comes back, and no field is named like a credential.
+        foreach (var text in new[] { registeredText, loginText, meText })
+        {
+            Assert.DoesNotContain("very-secret-pw", text, StringComparison.Ordinal);
+            Assert.All(FieldNames(JsonDocument.Parse(text).RootElement), name =>
+            {
+                Assert.DoesNotContain("password", name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("hash", name, StringComparison.OrdinalIgnoreCase);
+            });
+        }
     }
+
+    private static IEnumerable<string> FieldNames(JsonElement element) =>
+        element.ValueKind == JsonValueKind.Object
+            ? element.EnumerateObject().SelectMany(p => FieldNames(p.Value).Prepend(p.Name))
+            : [];
 
     [Fact]
     public async Task Sign_up_cannot_choose_the_role()

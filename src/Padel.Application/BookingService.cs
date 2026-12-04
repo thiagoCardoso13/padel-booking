@@ -6,7 +6,9 @@ public sealed record SlotAvailability(Slot Slot, Money Price, bool Available);
 
 public sealed record CourtAvailability(Court Court, IReadOnlyList<SlotAvailability> Slots);
 
-public sealed class BookingService(IBookingRepository bookings, IClubCatalog catalog, ClubSettings club, TimeProvider clock, MatchService matches)
+public sealed record AgendaEntry(Booking Booking, string CourtName, string PlayerName);
+
+public sealed class BookingService(IBookingRepository bookings, IClubCatalog catalog, IPlayerStore players, ClubSettings club, TimeProvider clock, MatchService matches)
 {
     public async Task<IReadOnlyList<Court>> ListCourtsAsync(CancellationToken cancellationToken = default) =>
         await catalog.ListCourtsAsync(cancellationToken);
@@ -44,6 +46,26 @@ public sealed class BookingService(IBookingRepository bookings, IClubCatalog cat
         }
 
         return Result<IReadOnlyList<CourtAvailability>>.Ok(result);
+    }
+
+    /// <summary>What occupies the courts on one local day, for the club owner. Past days are allowed.</summary>
+    public async Task<IReadOnlyList<AgendaEntry>> GetAgendaAsync(DateOnly date, CancellationToken cancellationToken = default)
+    {
+        await matches.ReleaseDueAsync(cancellationToken);
+        var slots = club.Schedule.SlotsFor(date);
+        if (slots.Count == 0)
+        {
+            return [];
+        }
+
+        var found = await bookings.ListBlockingAsync(new Slot(slots[0].Start, slots[^1].End), clock.GetUtcNow(), cancellationToken);
+        var courts = (await catalog.ListCourtsAsync(cancellationToken)).ToDictionary(c => c.Id, c => c.Name);
+        var names = (await players.FindManyAsync(found.Select(b => b.PlayerId).Distinct().ToList(), cancellationToken)).ToDictionary(p => p.Id, p => p.Name);
+        return found
+            .Select(b => new AgendaEntry(b, courts.GetValueOrDefault(b.CourtId, "Court"), names.GetValueOrDefault(b.PlayerId, "Former member")))
+            .OrderBy(e => e.Booking.Slot.Start)
+            .ThenBy(e => e.CourtName, StringComparer.Ordinal)
+            .ToList();
     }
 
     /// <summary>Holds a slot for ten minutes. The start must be one of the club's real slots.</summary>
@@ -89,7 +111,8 @@ public sealed class BookingService(IBookingRepository bookings, IClubCatalog cat
             bookingId,
             async (booking, now, ct) =>
             {
-                var cancelled = booking.Cancel(now, club.Cancellation);
+                // The club owner may free a court at any time (maintenance, no-show); players follow the notice period.
+                var cancelled = booking.Cancel(now, actor.IsOwner ? CancellationPolicy.Unrestricted : club.Cancellation);
                 if (cancelled.IsSuccess)
                 {
                     // A match on this booking goes with it; both are saved together below.

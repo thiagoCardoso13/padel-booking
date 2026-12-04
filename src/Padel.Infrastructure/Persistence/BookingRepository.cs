@@ -65,6 +65,21 @@ public sealed class BookingRepository(PadelDbContext db) : IBookingRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<Booking>> ListBlockingAsync(Slot window, DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        var start = window.Start;
+        var end = window.End;
+        var nowUtc = now.ToUniversalTime();
+        return await db.Bookings
+            .AsNoTracking()
+            .Where(b => (b.Status == BookingStatus.Confirmed || (b.Status == BookingStatus.Held && b.HeldUntil > nowUtc))
+                && b.Slot.Start < end
+                && start < b.Slot.End)
+            .OrderBy(b => b.Slot.Start)
+            .ThenBy(b => b.CourtId)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<Booking>> ListForPlayerAsync(Guid playerId, CancellationToken cancellationToken = default) =>
         await db.Bookings.AsNoTracking()
             .Where(b => b.PlayerId == playerId)

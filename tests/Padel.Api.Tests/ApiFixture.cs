@@ -41,6 +41,7 @@ public sealed class PostgresFixture : IAsyncLifetime
                 ["Database:SeedDemo"] = "true",
                 ["Database:DemoPassword"] = TestApi.DemoPassword,
                 ["Jwt:Key"] = TestApi.JwtKey,
+                ["Cors:AllowedOrigins:0"] = "https://app.example",
                 ["RateLimit:AuthPerMinute"] = authPerMinute.ToString(System.Globalization.CultureInfo.InvariantCulture),
             }));
             host.ConfigureServices(services =>

@@ -52,7 +52,15 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
             },
         };
     });
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorizationBuilder().AddPolicy("Owner", policy => policy.RequireRole(nameof(Padel.Domain.PlayerRole.Owner)));
+
+// Browser origins allowed to call the API (the web app's address). Read when the policy is first used.
+builder.Services.AddOptions<Microsoft.AspNetCore.Cors.Infrastructure.CorsOptions>().Configure<IConfiguration>((cors, config) =>
+    cors.AddDefaultPolicy(policy => policy
+        .WithOrigins(config.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [])
+        .WithHeaders("Authorization", "Content-Type")
+        .WithMethods("GET", "POST")));
+builder.Services.AddCors();
 
 // Sign-in and sign-up are limited per client address to slow down password guessing.
 builder.Services.AddRateLimiter(o =>
@@ -71,6 +79,7 @@ var app = builder.Build();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+app.UseCors();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();

@@ -32,6 +32,20 @@ public static class BookingEndpoints
             return Results.Ok(new AvailabilityResponse(date, courts.ToList()));
         }).WithTags("Availability");
 
+        app.MapGet("/owner/agenda", async ([FromQuery] DateOnly date, BookingService service, CancellationToken ct) =>
+        {
+            var entries = await service.GetAgendaAsync(date, ct);
+            return Results.Ok(new AgendaResponse(date, entries.Select(e => new AgendaEntryResponse(
+                e.Booking.Id,
+                e.Booking.CourtId,
+                e.CourtName,
+                e.PlayerName,
+                e.Booking.Slot.Start,
+                e.Booking.Slot.End,
+                e.Booking.Price.Cents,
+                service.StatusOf(e.Booking).ToString())).ToList()));
+        }).WithTags("Owner").RequireAuthorization("Owner");
+
         var bookings = app.MapGroup("/bookings").WithTags("Bookings").RequireAuthorization();
 
         bookings.MapPost("/", async (CreateBookingRequest request, ClaimsPrincipal user, BookingService service, CancellationToken ct) =>
