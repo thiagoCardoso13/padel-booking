@@ -100,6 +100,18 @@ public class BookingTests
     }
 
     [Fact]
+    public void The_system_can_free_a_confirmed_booking_inside_the_notice_period()
+    {
+        var booking = NewHold();
+        booking.Confirm(Now);
+
+        var result = booking.Cancel(NextWeek.Start - TimeSpan.FromHours(2), CancellationPolicy.Unrestricted);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(BookingStatus.Cancelled, booking.Status);
+    }
+
+    [Fact]
     public void A_cancelled_or_expired_booking_cannot_be_cancelled_again()
     {
         var cancelled = NewHold();

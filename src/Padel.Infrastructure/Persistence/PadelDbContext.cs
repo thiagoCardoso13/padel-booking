@@ -62,6 +62,11 @@ public sealed class PadelDbContext(DbContextOptions<PadelDbContext> options) : D
         {
             b.HasKey(x => x.Id);
             b.Property(x => x.OrganizerId);
+            b.Property(x => x.BookingId);
+            b.Property(x => x.CourtId);
+            b.HasOne<Booking>().WithOne().HasForeignKey<OpenMatch>(x => x.BookingId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Court>().WithMany().HasForeignKey(x => x.CourtId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => x.Status);
             b.Property(x => x.LevelFrom).HasPrecision(3, 1);
             b.Property(x => x.LevelTo).HasPrecision(3, 1);
             b.Property(x => x.Status).HasConversion<string>().HasMaxLength(16);

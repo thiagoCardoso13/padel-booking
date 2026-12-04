@@ -5,12 +5,13 @@ public enum MatchStatus
     Open,
     Full,
     Released,
+    Cancelled,
 }
 
 /// <summary>
-/// A match published by a player so others can join, up to four in total. It is Full when
-/// four players are in, and Released (court freed) when it is still not full 12 hours before
-/// the start. The release rule is also checked on join, so a late job cannot let someone in.
+/// A match published by a player on one of their confirmed bookings so others can join, up to four
+/// in total. It is Full when four players are in, Released (the court is freed) when it is still not
+/// full 12 hours before the start, and Cancelled when the organizer withdraws it or the booking is cancelled. The release rule is also checked on join, so a late job cannot let someone in.
 /// </summary>
 public sealed class OpenMatch
 {
@@ -27,9 +28,11 @@ public sealed class OpenMatch
         _players = [];
     }
 
-    private OpenMatch(Guid id, Slot slot, Guid organizerId, decimal levelFrom, decimal levelTo)
+    private OpenMatch(Guid id, Guid bookingId, Guid courtId, Slot slot, Guid organizerId, decimal levelFrom, decimal levelTo)
     {
         Id = id;
+        BookingId = bookingId;
+        CourtId = courtId;
         Slot = slot;
         OrganizerId = organizerId;
         LevelFrom = levelFrom;
@@ -39,6 +42,10 @@ public sealed class OpenMatch
     }
 
     public Guid Id { get; }
+
+    public Guid BookingId { get; }
+
+    public Guid CourtId { get; }
 
     public Slot Slot { get; }
 
@@ -52,8 +59,15 @@ public sealed class OpenMatch
 
     public IReadOnlyList<Guid> Players => _players;
 
-    public static Result<OpenMatch> Publish(Slot slot, Guid organizerId, decimal organizerLevel, decimal levelFrom, decimal levelTo, DateTimeOffset now)
+    public static Result<OpenMatch> Publish(Booking booking, decimal organizerLevel, decimal levelFrom, decimal levelTo, DateTimeOffset now)
     {
+        ArgumentNullException.ThrowIfNull(booking);
+        var slot = booking.Slot;
+        if (booking.StatusAt(now) != BookingStatus.Confirmed)
+        {
+            return Result<OpenMatch>.Fail(DomainError.InvalidState);
+        }
+
         if (levelFrom < MinLevel || levelTo > MaxLevel || levelFrom > levelTo)
         {
             return Result<OpenMatch>.Fail(DomainError.InvalidLevelRange);
@@ -70,7 +84,7 @@ public sealed class OpenMatch
             return Result<OpenMatch>.Fail(DomainError.MatchClosed);
         }
 
-        return Result<OpenMatch>.Ok(new OpenMatch(Guid.NewGuid(), slot, organizerId, levelFrom, levelTo));
+        return Result<OpenMatch>.Ok(new OpenMatch(Guid.NewGuid(), booking.Id, booking.CourtId, slot, booking.PlayerId, levelFrom, levelTo));
     }
 
     /// <summary>True when the match is not full and the release moment has arrived.</summary>
@@ -90,7 +104,7 @@ public sealed class OpenMatch
 
     public Result Join(Guid playerId, decimal level, DateTimeOffset now)
     {
-        if (Status == MatchStatus.Released || ShouldRelease(now) || now >= Slot.Start)
+        if (Status is MatchStatus.Released or MatchStatus.Cancelled || ShouldRelease(now) || now >= Slot.Start)
         {
             return Result.Fail(DomainError.MatchClosed);
         }
@@ -122,7 +136,7 @@ public sealed class OpenMatch
     /// <summary>A player can leave until the start. A full match goes back to Open. The organizer cannot leave.</summary>
     public Result Leave(Guid playerId, DateTimeOffset now)
     {
-        if (Status == MatchStatus.Released || now >= Slot.Start)
+        if (Status is MatchStatus.Released or MatchStatus.Cancelled || now >= Slot.Start)
         {
             return Result.Fail(DomainError.MatchClosed);
         }
@@ -138,6 +152,18 @@ public sealed class OpenMatch
         }
 
         Status = MatchStatus.Open;
+        return Result.Ok;
+    }
+
+    /// <summary>The organizer withdraws the match, or the booking under it was cancelled.</summary>
+    public Result Cancel(DateTimeOffset now)
+    {
+        if (Status is not (MatchStatus.Open or MatchStatus.Full) || now >= Slot.Start)
+        {
+            return Result.Fail(DomainError.InvalidState);
+        }
+
+        Status = MatchStatus.Cancelled;
         return Result.Ok;
     }
 }

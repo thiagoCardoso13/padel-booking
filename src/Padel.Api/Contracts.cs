@@ -28,3 +28,23 @@ public sealed record LoginRequest(string Email, string Password);
 public sealed record PlayerResponse(Guid Id, string Name, string Email, decimal Level, string Role);
 
 public sealed record AuthResponse(string Token, DateTimeOffset ExpiresAt, PlayerResponse Player);
+
+public sealed record PublishMatchRequest(decimal LevelFrom, decimal LevelTo);
+
+public sealed record MatchPlayerResponse(string Name, decimal Level, bool IsOrganizer);
+
+public sealed record MatchResponse(
+    Guid Id,
+    Guid BookingId,
+    Guid CourtId,
+    string CourtName,
+    DateTimeOffset SlotStart,
+    DateTimeOffset SlotEnd,
+    decimal LevelFrom,
+    decimal LevelTo,
+    string Status,
+    int PlayersCount,
+    int Capacity,
+    int PricePerPlayerCents,
+    bool Joined,
+    IReadOnlyList<MatchPlayerResponse> Players);

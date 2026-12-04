@@ -22,6 +22,8 @@ public enum DomainError
     ConcurrentUpdate,
     EmailTaken,
     InvalidCredentials,
+    MatchNotFound,
+    MatchAlreadyPublished,
 }
 
 public readonly record struct Result(DomainError? Error)

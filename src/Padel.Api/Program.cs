@@ -16,12 +16,14 @@ builder.Services.AddPersistence(sp => sp.GetRequiredService<IConfiguration>().Ge
     ?? throw new InvalidOperationException("Set ConnectionStrings:Padel (PostgreSQL)."));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(ClubSettings.Default());
+builder.Services.AddScoped<MatchService>();
 builder.Services.AddScoped<BookingService>();
 builder.Services.AddScoped<AccountService>();
 builder.Services.AddSingleton<TokenService>();
 builder.Services.AddSingleton<IValidator<CreateBookingRequest>, CreateBookingRequestValidator>();
 builder.Services.AddSingleton<IValidator<RegisterRequest>, RegisterRequestValidator>();
 builder.Services.AddSingleton<IValidator<LoginRequest>, LoginRequestValidator>();
+builder.Services.AddSingleton<IValidator<PublishMatchRequest>, PublishMatchRequestValidator>();
 builder.Services.AddExceptionHandler<RequestExceptionHandler>();
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
@@ -58,7 +60,11 @@ builder.Services.AddRateLimiter(o =>
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     o.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = builder.Configuration.GetValue("RateLimit:AuthPerMinute", 10),
+            Window = TimeSpan.FromMinutes(1),
+        }));
 });
 
 var app = builder.Build();
@@ -71,6 +77,7 @@ app.UseAuthorization();
 app.MapOpenApi();
 app.MapBookingEndpoints();
 app.MapAccountEndpoints();
+app.MapMatchEndpoints();
 
 if (app.Configuration.GetValue<bool>("Database:MigrateOnStart"))
 {

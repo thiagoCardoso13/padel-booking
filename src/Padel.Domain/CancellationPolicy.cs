@@ -5,5 +5,8 @@ public sealed record CancellationPolicy(TimeSpan MinNotice)
 {
     public static CancellationPolicy Default { get; } = new(TimeSpan.FromHours(24));
 
+    /// <summary>For system actions (a match that did not fill frees its court), not for players.</summary>
+    public static CancellationPolicy Unrestricted { get; } = new(TimeSpan.MinValue);
+
     public bool CanCancel(DateTimeOffset slotStart, DateTimeOffset now) => slotStart - now >= MinNotice;
 }

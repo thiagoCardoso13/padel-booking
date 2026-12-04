@@ -129,7 +129,7 @@ public class AuthApiTests(PostgresFixture postgres)
     [Fact]
     public async Task Signing_in_is_limited_to_ten_tries_a_minute()
     {
-        await using var api = await postgres.StartApiAsync();
+        await using var api = await postgres.StartApiAsync(authPerMinute: 10);
 
         var statuses = new List<HttpStatusCode>();
         for (var i = 0; i < 12; i++)

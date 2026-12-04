@@ -6,8 +6,17 @@ public class OpenMatchTests
     private static readonly Slot Saturday = TestClub.SlotAt(TestClub.Utc(2027, 2, 20, 9));
     private static readonly Guid Organizer = Guid.NewGuid();
 
+    private static readonly Guid Court = Guid.NewGuid();
+
+    private static Booking ConfirmedBooking(DateTimeOffset? at = null)
+    {
+        var booking = Booking.Hold(Court, Organizer, Saturday, Money.FromEuros(32), at ?? Now).Value;
+        booking.Confirm(at ?? Now);
+        return booking;
+    }
+
     private static OpenMatch Publish(decimal from = 3.0m, decimal to = 5.0m) =>
-        OpenMatch.Publish(Saturday, Organizer, 4.0m, from, to, Now).Value;
+        OpenMatch.Publish(ConfirmedBooking(), 4.0m, from, to, Now).Value;
 
     private static void FillWithThree(OpenMatch match)
     {
@@ -32,7 +41,7 @@ public class OpenMatchTests
     [InlineData(5.0, 3.0)]
     public void An_invalid_level_range_is_rejected(double from, double to)
     {
-        var result = OpenMatch.Publish(Saturday, Organizer, 4.0m, (decimal)from, (decimal)to, Now);
+        var result = OpenMatch.Publish(ConfirmedBooking(), 4.0m, (decimal)from, (decimal)to, Now);
 
         Assert.Equal(DomainError.InvalidLevelRange, result.Error);
     }
@@ -40,7 +49,7 @@ public class OpenMatchTests
     [Fact]
     public void The_organizer_must_be_inside_their_own_range()
     {
-        var result = OpenMatch.Publish(Saturday, Organizer, 6.0m, 3.0m, 5.0m, Now);
+        var result = OpenMatch.Publish(ConfirmedBooking(), 6.0m, 3.0m, 5.0m, Now);
 
         Assert.Equal(DomainError.LevelOutOfRange, result.Error);
     }
@@ -48,9 +57,63 @@ public class OpenMatchTests
     [Fact]
     public void A_match_too_close_to_the_start_cannot_be_published()
     {
-        var result = OpenMatch.Publish(Saturday, Organizer, 4.0m, 3.0m, 5.0m, Saturday.Start - TimeSpan.FromHours(12));
+        var tooClose = Saturday.Start - TimeSpan.FromHours(12);
+        var result = OpenMatch.Publish(ConfirmedBooking(tooClose), 4.0m, 3.0m, 5.0m, tooClose);
 
         Assert.Equal(DomainError.MatchClosed, result.Error);
+    }
+
+    [Fact]
+    public void A_match_is_tied_to_the_booking_it_was_published_on()
+    {
+        var booking = ConfirmedBooking();
+
+        var match = OpenMatch.Publish(booking, 4.0m, 3.0m, 5.0m, Now).Value;
+
+        Assert.Equal(booking.Id, match.BookingId);
+        Assert.Equal(Court, match.CourtId);
+        Assert.Equal(booking.Slot, match.Slot);
+        Assert.Equal(booking.PlayerId, match.OrganizerId);
+    }
+
+    [Fact]
+    public void Only_a_confirmed_booking_can_carry_a_match()
+    {
+        var held = Booking.Hold(Court, Organizer, Saturday, Money.FromEuros(32), Now).Value;
+        var cancelled = ConfirmedBooking();
+        cancelled.Cancel(Now, CancellationPolicy.Default);
+
+        Assert.Equal(DomainError.InvalidState, OpenMatch.Publish(held, 4.0m, 3.0m, 5.0m, Now).Error);
+        Assert.Equal(DomainError.InvalidState, OpenMatch.Publish(cancelled, 4.0m, 3.0m, 5.0m, Now).Error);
+    }
+
+    [Fact]
+    public void Cancelling_a_match_closes_it_to_joining_and_leaving()
+    {
+        var match = Publish();
+        var player = Guid.NewGuid();
+        match.Join(player, 4.0m, Now);
+
+        Assert.True(match.Cancel(Now).IsSuccess);
+
+        Assert.Equal(MatchStatus.Cancelled, match.Status);
+        Assert.Equal(DomainError.MatchClosed, match.Join(Guid.NewGuid(), 4.0m, Now).Error);
+        Assert.Equal(DomainError.MatchClosed, match.Leave(player, Now).Error);
+        Assert.False(match.ShouldRelease(Saturday.Start - TimeSpan.FromHours(1)));
+    }
+
+    [Fact]
+    public void A_full_match_can_be_cancelled_but_a_released_or_started_one_cannot()
+    {
+        var full = Publish();
+        FillWithThree(full);
+        var released = Publish();
+        released.Release(Saturday.Start - TimeSpan.FromHours(12));
+        var started = Publish();
+
+        Assert.True(full.Cancel(Now).IsSuccess);
+        Assert.Equal(DomainError.InvalidState, released.Cancel(Now).Error);
+        Assert.Equal(DomainError.InvalidState, started.Cancel(Saturday.Start).Error);
     }
 
     [Fact]

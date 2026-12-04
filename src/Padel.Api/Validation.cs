@@ -22,6 +22,16 @@ public sealed class RegisterRequestValidator : AbstractValidator<RegisterRequest
     }
 }
 
+public sealed class PublishMatchRequestValidator : AbstractValidator<PublishMatchRequest>
+{
+    public PublishMatchRequestValidator()
+    {
+        RuleFor(x => x.LevelFrom).InclusiveBetween(1.0m, 7.0m).PrecisionScale(2, 1, ignoreTrailingZeros: true);
+        RuleFor(x => x.LevelTo).InclusiveBetween(1.0m, 7.0m).PrecisionScale(2, 1, ignoreTrailingZeros: true);
+        RuleFor(x => x).Must(x => x.LevelFrom <= x.LevelTo).WithName("Level").WithMessage("'Level From' must not be above 'Level To'.");
+    }
+}
+
 public sealed class LoginRequestValidator : AbstractValidator<LoginRequest>
 {
     public LoginRequestValidator()

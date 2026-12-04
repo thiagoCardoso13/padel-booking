@@ -19,6 +19,7 @@ public static class PersistenceSetup
         ArgumentNullException.ThrowIfNull(connectionString);
         services.AddDbContext<PadelDbContext>((sp, o) => o.UseNpgsql(connectionString(sp)).UseSnakeCaseNamingConvention());
         services.AddScoped<IBookingRepository, BookingRepository>();
+        services.AddScoped<IMatchRepository, MatchRepository>();
         services.AddScoped<IClubCatalog, ClubCatalog>();
         services.AddScoped<IPlayerStore, PlayerStore>();
         services.AddSingleton<IPasswordHasher, IdentityPasswordHasher>();

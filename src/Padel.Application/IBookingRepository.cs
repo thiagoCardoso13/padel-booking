@@ -16,6 +16,8 @@ public interface IBookingRepository
     /// <summary>All bookings of one player, newest slot first.</summary>
     Task<IReadOnlyList<Booking>> ListForPlayerAsync(Guid playerId, CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<Booking>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default);
+
     Task<Booking?> FindAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>

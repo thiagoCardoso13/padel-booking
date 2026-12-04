@@ -10,6 +10,8 @@ public interface IPlayerStore
 
     Task<Player?> FindAsync(Guid id, CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<Player>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default);
+
     /// <summary>Fails with <see cref="DomainError.EmailTaken"/> when the email is already registered.</summary>
     Task<Result> AddAsync(Player player, string passwordHash, CancellationToken cancellationToken = default);
 }

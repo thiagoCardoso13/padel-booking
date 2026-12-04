@@ -117,6 +117,14 @@ namespace Padel.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid>("BookingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("booking_id");
+
+                    b.Property<Guid>("CourtId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("court_id");
+
                     b.Property<decimal>("LevelFrom")
                         .HasPrecision(3, 1)
                         .HasColumnType("numeric(3,1)")
@@ -163,6 +171,16 @@ namespace Padel.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_open_matches");
+
+                    b.HasIndex("BookingId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_open_matches_booking_id");
+
+                    b.HasIndex("CourtId")
+                        .HasDatabaseName("ix_open_matches_court_id");
+
+                    b.HasIndex("Status")
+                        .HasDatabaseName("ix_open_matches_status");
 
                     b.ToTable("open_matches", (string)null);
                 });
@@ -227,6 +245,23 @@ namespace Padel.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_bookings_players_player_id");
+                });
+
+            modelBuilder.Entity("Padel.Domain.OpenMatch", b =>
+                {
+                    b.HasOne("Padel.Domain.Booking", null)
+                        .WithOne()
+                        .HasForeignKey("Padel.Domain.OpenMatch", "BookingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_open_matches_bookings_booking_id");
+
+                    b.HasOne("Padel.Domain.Court", null)
+                        .WithMany()
+                        .HasForeignKey("CourtId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_open_matches_courts_court_id");
                 });
 #pragma warning restore 612, 618
         }

@@ -21,6 +21,9 @@ public sealed class PlayerStore(PadelDbContext db) : IPlayerStore
     public Task<Player?> FindAsync(Guid id, CancellationToken cancellationToken = default) =>
         db.Players.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
 
+    public async Task<IReadOnlyList<Player>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default) =>
+        await db.Players.AsNoTracking().Where(p => ids.Contains(p.Id)).ToListAsync(cancellationToken);
+
     public async Task<Result> AddAsync(Player player, string passwordHash, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(player);

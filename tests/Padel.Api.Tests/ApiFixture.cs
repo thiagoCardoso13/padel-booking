@@ -18,7 +18,8 @@ public sealed class PostgresFixture : IAsyncLifetime
 
     public async Task DisposeAsync() => await _container.DisposeAsync();
 
-    public async Task<TestApi> StartApiAsync()
+    /// <param name="authPerMinute">Sign-in limit; tests that sign in many players raise it.</param>
+    public async Task<TestApi> StartApiAsync(int authPerMinute = 1000)
     {
         var name = "t_" + Guid.NewGuid().ToString("N");
         await using (var admin = new NpgsqlConnection(_container.GetConnectionString()))
@@ -40,6 +41,7 @@ public sealed class PostgresFixture : IAsyncLifetime
                 ["Database:SeedDemo"] = "true",
                 ["Database:DemoPassword"] = TestApi.DemoPassword,
                 ["Jwt:Key"] = TestApi.JwtKey,
+                ["RateLimit:AuthPerMinute"] = authPerMinute.ToString(System.Globalization.CultureInfo.InvariantCulture),
             }));
             host.ConfigureServices(services =>
             {
@@ -64,6 +66,15 @@ public sealed class TestApi(WebApplicationFactory<Program> factory, FakeTimeProv
     public async Task<HttpClient> AsAsync(string email)
     {
         var response = await Client.PostAsJsonAsync("/auth/login", new { email, password = DemoPassword });
+        response.EnsureSuccessStatusCode();
+        var token = (await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("token").GetString()!;
+        return WithToken(token);
+    }
+
+    /// <summary>Creates a new player and returns a client signed in as them.</summary>
+    public async Task<HttpClient> RegisterAsync(string email, double level = 4.0)
+    {
+        var response = await Client.PostAsJsonAsync("/auth/register", new { name = "Test Player", email, password = DemoPassword, level });
         response.EnsureSuccessStatusCode();
         var token = (await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("token").GetString()!;
         return WithToken(token);

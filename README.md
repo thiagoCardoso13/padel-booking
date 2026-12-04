@@ -2,7 +2,7 @@
 
 Court booking for a padel club: 90-minute slots, peak pricing, 10-minute holds, and open matches that fill up to four players.
 
-**Status:** work in progress (phase 4, sign-in). See [docs/PLAN.md](docs/PLAN.md).
+**Status:** work in progress (phase 5, open matches). See [docs/PLAN.md](docs/PLAN.md).
 
 ## Stack
 
@@ -30,8 +30,17 @@ API description: `GET http://localhost:5080/openapi/v1.json`.
 | POST | `/bookings/{id}/confirm` | Confirm a hold before it lapses |
 | POST | `/bookings/{id}/cancel` | Release a hold, or cancel a confirmed booking up to 24 h before |
 | GET | `/bookings/{id}` | One booking |
+| POST | `/bookings/{id}/match` | Publish an open match on my confirmed booking (level range) |
+| GET | `/matches?level=4.5` | Open matches that have not started; optional level filter |
+| GET | `/matches/{id}` | One match with its players |
+| POST | `/matches/{id}/join` | Take a seat (my level must be inside the range) |
+| POST | `/matches/{id}/leave` | Give the seat back (not the organizer) |
+| POST | `/matches/{id}/cancel` | The organizer withdraws the match; the booking stays |
+| GET | `/me/matches` | Matches I am in |
 
 Failures are ProblemDetails with a stable `code` (`SlotTaken`, `HoldExpired`, `TooLateToCancel`, ...). 
+**Open matches.** A player publishes a match on a confirmed booking and sets a level range (1.0 to 7.0). Up to four play; the match is *Full* at four and goes back to *Open* if someone leaves. If it is not full 12 hours before the start, it is *Released* and its court booking is cancelled so the court is free again. Cancelling the booking cancels the match. Taking a seat is safe under a race: two people grabbing the last seat cannot both get it (the database refuses the second save, the match is read again, and the rules decide). The release is also applied whenever availability, a hold, or a match is read, so the court never stays stuck if a background job is late.
+
 **Sign-in.** JWT bearer tokens (HS256, 8 hours). Passwords are hashed with PBKDF2 and a random salt; a wrong password and an unknown email answer identically; sign-in and sign-up are limited to 10 tries a minute per address. A booking always belongs to the signed-in player, and another player's booking looks like a missing one (404). The club owner account can see and cancel any booking. Sign-up never creates owners.
 
 **Configuration.** `Jwt:Key` (at least 32 characters) is required and the app will not start without it. For local development the demo club comes with `lucia@example.com`, `marc@example.com`, `irene@example.com`, `pablo@example.com` and `owner@example.com`, all with the development-only password from `appsettings.Development.json`. A deployment must set its own `Jwt__Key` and, if it seeds the demo, `Database__DemoPassword`.

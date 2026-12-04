@@ -6,7 +6,7 @@ public sealed record SlotAvailability(Slot Slot, Money Price, bool Available);
 
 public sealed record CourtAvailability(Court Court, IReadOnlyList<SlotAvailability> Slots);
 
-public sealed class BookingService(IBookingRepository bookings, IClubCatalog catalog, ClubSettings club, TimeProvider clock)
+public sealed class BookingService(IBookingRepository bookings, IClubCatalog catalog, ClubSettings club, TimeProvider clock, MatchService matches)
 {
     public async Task<IReadOnlyList<Court>> ListCourtsAsync(CancellationToken cancellationToken = default) =>
         await catalog.ListCourtsAsync(cancellationToken);
@@ -14,6 +14,7 @@ public sealed class BookingService(IBookingRepository bookings, IClubCatalog cat
     /// <summary>Every court's slots for one local day, each marked free or not. Past slots are not free.</summary>
     public async Task<Result<IReadOnlyList<CourtAvailability>>> GetAvailabilityAsync(DateOnly date, CancellationToken cancellationToken = default)
     {
+        await matches.ReleaseDueAsync(cancellationToken);
         var now = clock.GetUtcNow();
         if (!IsBookableDate(date, now))
         {
@@ -48,6 +49,7 @@ public sealed class BookingService(IBookingRepository bookings, IClubCatalog cat
     /// <summary>Holds a slot for ten minutes. The start must be one of the club's real slots.</summary>
     public async Task<Result<Booking>> HoldAsync(Guid courtId, Guid playerId, DateTimeOffset slotStart, CancellationToken cancellationToken = default)
     {
+        await matches.ReleaseDueAsync(cancellationToken);
         var now = clock.GetUtcNow();
         var courts = await catalog.ListCourtsAsync(cancellationToken);
         if (courts.All(c => c.Id != courtId))
@@ -79,10 +81,24 @@ public sealed class BookingService(IBookingRepository bookings, IClubCatalog cat
     }
 
     public Task<Result<Booking>> ConfirmAsync(Actor actor, Guid bookingId, CancellationToken cancellationToken = default) =>
-        ChangeAsync(actor, bookingId, (booking, now) => booking.Confirm(now), cancellationToken);
+        ChangeAsync(actor, bookingId, (booking, now, _) => Task.FromResult(booking.Confirm(now)), cancellationToken);
 
     public Task<Result<Booking>> CancelAsync(Actor actor, Guid bookingId, CancellationToken cancellationToken = default) =>
-        ChangeAsync(actor, bookingId, (booking, now) => booking.Cancel(now, club.Cancellation), cancellationToken);
+        ChangeAsync(
+            actor,
+            bookingId,
+            async (booking, now, ct) =>
+            {
+                var cancelled = booking.Cancel(now, club.Cancellation);
+                if (cancelled.IsSuccess)
+                {
+                    // A match on this booking goes with it; both are saved together below.
+                    await matches.CancelForBookingAsync(booking.Id, ct);
+                }
+
+                return cancelled;
+            },
+            cancellationToken);
 
     public async Task<Result<Booking>> GetAsync(Actor actor, Guid bookingId, CancellationToken cancellationToken = default)
     {
@@ -106,7 +122,7 @@ public sealed class BookingService(IBookingRepository bookings, IClubCatalog cat
         return booking is not null && (actor.IsOwner || booking.PlayerId == actor.PlayerId);
     }
 
-    private async Task<Result<Booking>> ChangeAsync(Actor actor, Guid bookingId, Func<Booking, DateTimeOffset, Result> change, CancellationToken cancellationToken)
+    private async Task<Result<Booking>> ChangeAsync(Actor actor, Guid bookingId, Func<Booking, DateTimeOffset, CancellationToken, Task<Result>> change, CancellationToken cancellationToken)
     {
         var booking = await bookings.FindAsync(bookingId, cancellationToken);
         if (!CanSee(actor, booking))
@@ -114,7 +130,7 @@ public sealed class BookingService(IBookingRepository bookings, IClubCatalog cat
             return Result<Booking>.Fail(DomainError.BookingNotFound);
         }
 
-        var outcome = change(booking!, clock.GetUtcNow());
+        var outcome = await change(booking!, clock.GetUtcNow(), cancellationToken);
 
         // Saved even when the change failed: a confirm that finds the hold lapsed marks it Expired.
         var saved = await bookings.SaveChangesAsync(cancellationToken);

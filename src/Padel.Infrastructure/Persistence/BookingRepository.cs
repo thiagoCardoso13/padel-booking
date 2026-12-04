@@ -71,6 +71,9 @@ public sealed class BookingRepository(PadelDbContext db) : IBookingRepository
             .OrderByDescending(b => b.Slot.Start)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<Booking>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default) =>
+        await db.Bookings.AsNoTracking().Where(b => ids.Contains(b.Id)).ToListAsync(cancellationToken);
+
     public Task<Booking?> FindAsync(Guid id, CancellationToken cancellationToken = default) =>
         db.Bookings.FirstOrDefaultAsync(b => b.Id == id, cancellationToken);
 
