@@ -2,7 +2,7 @@
 
 Court booking for a padel club: 90-minute slots, peak pricing, 10-minute holds, and open matches that fill up to four players.
 
-**Status:** work in progress (phase 5, open matches). See [docs/PLAN.md](docs/PLAN.md).
+**Status:** work in progress (phase 6, web app done; background jobs and deploy next). See [docs/PLAN.md](docs/PLAN.md).
 
 ## Stack
 
@@ -37,13 +37,18 @@ API description: `GET http://localhost:5080/openapi/v1.json`.
 | POST | `/matches/{id}/leave` | Give the seat back (not the organizer) |
 | POST | `/matches/{id}/cancel` | The organizer withdraws the match; the booking stays |
 | GET | `/me/matches` | Matches I am in |
+| GET | `/owner/agenda?date=2027-02-17` | Everything holding a court that day (owner only) |
 
 Failures are ProblemDetails with a stable `code` (`SlotTaken`, `HoldExpired`, `TooLateToCancel`, ...). 
 **Open matches.** A player publishes a match on a confirmed booking and sets a level range (1.0 to 7.0). Up to four play; the match is *Full* at four and goes back to *Open* if someone leaves. If it is not full 12 hours before the start, it is *Released* and its court booking is cancelled so the court is free again. Cancelling the booking cancels the match. Taking a seat is safe under a race: two people grabbing the last seat cannot both get it (the database refuses the second save, the match is read again, and the rules decide). The release is also applied whenever availability, a hold, or a match is read, so the court never stays stuck if a background job is late.
 
-**Sign-in.** JWT bearer tokens (HS256, 8 hours). Passwords are hashed with PBKDF2 and a random salt; a wrong password and an unknown email answer identically; sign-in and sign-up are limited to 10 tries a minute per address. A booking always belongs to the signed-in player, and another player's booking looks like a missing one (404). The club owner account can see and cancel any booking. Sign-up never creates owners.
+**Sign-in.** JWT bearer tokens (HS256, 8 hours). Passwords are hashed with PBKDF2 and a random salt; a wrong password and an unknown email answer identically; sign-in and sign-up are limited to 10 tries a minute per address. A booking always belongs to the signed-in player, and another player's booking looks like a missing one (404). The club owner account can see the day's agenda and cancel any booking at any time (the 24-hour notice applies to players only). Sign-up never creates owners.
 
 **Configuration.** `Jwt:Key` (at least 32 characters) is required and the app will not start without it. For local development the demo club comes with `lucia@example.com`, `marc@example.com`, `irene@example.com`, `pablo@example.com` and `owner@example.com`, all with the development-only password from `appsettings.Development.json`. A deployment must set its own `Jwt__Key` and, if it seeds the demo, `Database__DemoPassword`.
+
+**Web app.** Pick a day, see each court's slots with peak prices, hold one (a 10-minute countdown runs on the booking page), confirm or release it, publish a match on it, or join someone else's from the matches board (filtered by your level). The owner has a day agenda with a two-step cancel. The token is kept in `sessionStorage`: it disappears when the tab closes and is never sent to other sites, but a script injected into the page could read it. An httpOnly cookie would avoid that and is the usual next step for a real product; here the app has no user-supplied HTML, so the simpler option was chosen. If the server rejects the token (expired, or the key changed), the app signs out. Dev: Vite proxies `/api` to the API on port 5080; a deployed build sets `VITE_API_URL` and the API allows that origin through `Cors__AllowedOrigins`.
+
+Not built: the owner cannot block a court or edit the price table from the UI (prices live in code).
 
 The .NET tests start a real PostgreSQL in Docker (Testcontainers), so Docker must be running.
 

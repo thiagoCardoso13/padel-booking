@@ -1,24 +1,26 @@
-import { useEffect, useState } from 'react'
-import { getHealth } from './api'
+import { Link, Route, Routes } from 'react-router-dom'
+import { Layout } from './components/Layout'
+import { RequireAuth } from './components/ui'
+import AgendaPage from './pages/AgendaPage'
+import { AuthPage } from './pages/AuthPages'
+import AvailabilityPage from './pages/AvailabilityPage'
+import BookingPage from './pages/BookingPage'
+import MatchesPage from './pages/MatchesPage'
+import MyBookingsPage from './pages/MyBookingsPage'
 
-type State = 'checking' | 'ok' | 'down'
-
-export default function App({ check = getHealth }: { check?: typeof getHealth }) {
-  const [state, setState] = useState<State>('checking')
-
-  useEffect(() => {
-    check()
-      .then((h) => setState(h.status === 'ok' ? 'ok' : 'down'))
-      .catch(() => setState('down'))
-  }, [check])
-
+export default function App() {
   return (
-    <main>
-      <h1>Padel Booking</h1>
-      <p>Court booking and open matches. Work in progress.</p>
-      <p role="status">
-        API: {state === 'checking' ? 'checking…' : state === 'ok' ? 'online' : 'unreachable'}
-      </p>
-    </main>
+    <Routes>
+      <Route element={<Layout />}>
+        <Route index element={<AvailabilityPage />} />
+        <Route path="login" element={<AuthPage mode="login" />} />
+        <Route path="register" element={<AuthPage mode="register" />} />
+        <Route path="matches" element={<RequireAuth><MatchesPage /></RequireAuth>} />
+        <Route path="bookings" element={<RequireAuth><MyBookingsPage /></RequireAuth>} />
+        <Route path="bookings/:id" element={<RequireAuth><BookingPage /></RequireAuth>} />
+        <Route path="owner" element={<RequireAuth><AgendaPage /></RequireAuth>} />
+        <Route path="*" element={<section><h1>Not found</h1><Link to="/">Back to the courts</Link></section>} />
+      </Route>
+    </Routes>
   )
 }

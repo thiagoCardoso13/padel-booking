@@ -73,6 +73,7 @@ public static class MatchEndpoints
             OpenMatch.Capacity,
             view.PricePerPlayerCents,
             m.Players.Contains(me),
+            m.OrganizerId == me,
             view.Players.Select(p => new MatchPlayerResponse(p.Name, p.Level, p.IsOrganizer)).ToList());
     }
 }

@@ -54,6 +54,7 @@ public class MatchApiTests(PostgresFixture postgres)
         Assert.Equal(4, match.GetProperty("capacity").GetInt32());
         Assert.Equal(500, match.GetProperty("pricePerPlayerCents").GetInt32()); // 20.00 / 4
         Assert.True(match.GetProperty("joined").GetBoolean());
+        Assert.True(match.GetProperty("organizedByMe").GetBoolean());
         Assert.Equal("Court 1", match.GetProperty("courtName").GetString());
         Assert.True(match.GetProperty("players")[0].GetProperty("isOrganizer").GetBoolean());
         Assert.Equal(booking, match.GetProperty("bookingId").GetGuid());
@@ -94,7 +95,9 @@ public class MatchApiTests(PostgresFixture postgres)
         var again = await marc.PostAsync($"/matches/{match}/join", null);
 
         Assert.Equal(HttpStatusCode.OK, joined.StatusCode);
-        Assert.Equal(2, (await Json(joined)).GetProperty("playersCount").GetInt32());
+        var joinedBody = await Json(joined);
+        Assert.Equal(2, joinedBody.GetProperty("playersCount").GetInt32());
+        Assert.False(joinedBody.GetProperty("organizedByMe").GetBoolean());
         Assert.Equal(HttpStatusCode.UnprocessableEntity, tooLow.StatusCode);
         Assert.Equal("LevelOutOfRange", await Code(tooLow));
         Assert.Equal("AlreadyJoined", await Code(again));

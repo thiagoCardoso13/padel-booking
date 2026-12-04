@@ -47,6 +47,7 @@ public sealed record MatchResponse(
     int Capacity,
     int PricePerPlayerCents,
     bool Joined,
+    bool OrganizedByMe,
     IReadOnlyList<MatchPlayerResponse> Players);
 
 public sealed record AgendaEntryResponse(
