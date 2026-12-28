@@ -7,6 +7,9 @@
   <ItemGroup>
     <PackageReference Include="EFCore.NamingConventions" Version="10.0.*" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.*" />
+    <!-- Named so that the published app has the same version it was compiled against (Design brings a newer
+         one, and it is not published). -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.*" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.*">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
