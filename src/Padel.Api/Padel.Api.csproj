@@ -9,6 +9,8 @@
     <PackageReference Include="FluentValidation" Version="12.2.0" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.*" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.*" />
+    <!-- Pinned above what JwtBearer asks for: 10.0.2 has a known high severity vulnerability. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.*" />
   </ItemGroup>
 
   <PropertyGroup>
