@@ -155,6 +155,37 @@ public class AuthApiTests(PostgresFixture postgres)
         Assert.Equal(2, statuses.Count(s => s == HttpStatusCode.TooManyRequests));
     }
 
+    private static async Task<HttpStatusCode> Guess(TestApi api, string visitor)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/auth/login")
+        {
+            Content = JsonContent.Create(new { email = "nobody@example.com", password = "not-the-password" }),
+        };
+        request.Headers.Add("CF-Connecting-IP", visitor);
+        return (await api.Client.SendAsync(request)).StatusCode;
+    }
+
+    [Fact]
+    public async Task Behind_a_host_that_reports_the_visitor_each_one_has_its_own_limit()
+    {
+        await using var api = await postgres.StartApiAsync(authPerMinute: 2, clientIpHeader: "CF-Connecting-IP");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, await Guess(api, "203.0.113.1"));
+        Assert.Equal(HttpStatusCode.Unauthorized, await Guess(api, "203.0.113.1"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await Guess(api, "203.0.113.1"));
+        Assert.Equal(HttpStatusCode.Unauthorized, await Guess(api, "203.0.113.2"));
+    }
+
+    [Fact]
+    public async Task Without_such_a_host_the_header_does_not_buy_more_tries()
+    {
+        await using var api = await postgres.StartApiAsync(authPerMinute: 2);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, await Guess(api, "203.0.113.1"));
+        Assert.Equal(HttpStatusCode.Unauthorized, await Guess(api, "203.0.113.2"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await Guess(api, "203.0.113.3"));
+    }
+
     [Fact]
     public async Task Protected_endpoints_need_a_token()
     {

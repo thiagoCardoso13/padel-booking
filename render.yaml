@@ -14,6 +14,8 @@ services:
         generateValue: true
       - key: Cors__AllowedOrigins__0
         sync: false # the Vercel address of the web app
+      - key: RateLimit__ClientIpHeader
+        value: CF-Connecting-IP # Render sits behind Cloudflare, which writes this header itself
       - key: Database__SeedDemo
         value: "true"
       - key: Database__DemoPassword

@@ -19,7 +19,7 @@ public sealed class PostgresFixture : IAsyncLifetime
     public async Task DisposeAsync() => await _container.DisposeAsync();
 
     /// <param name="authPerMinute">Sign-in limit; tests that sign in many players raise it.</param>
-    public async Task<TestApi> StartApiAsync(int authPerMinute = 1000, bool worker = false)
+    public async Task<TestApi> StartApiAsync(int authPerMinute = 1000, bool worker = false, string? clientIpHeader = null)
     {
         var name = "t_" + Guid.NewGuid().ToString("N");
         await using (var admin = new NpgsqlConnection(_container.GetConnectionString()))
@@ -45,6 +45,7 @@ public sealed class PostgresFixture : IAsyncLifetime
                 ["Cors:AllowedOrigins:0"] = "https://app.example",
                 ["Worker:Enabled"] = worker ? "true" : "false",
                 ["Worker:IntervalSeconds"] = "60",
+                ["RateLimit:ClientIpHeader"] = clientIpHeader,
                 ["RateLimit:AuthPerMinute"] = authPerMinute.ToString(System.Globalization.CultureInfo.InvariantCulture),
             }));
             host.ConfigureServices(services =>

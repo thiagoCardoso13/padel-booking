@@ -85,14 +85,22 @@ builder.Services.AddCors();
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    // Behind a proxy the connection comes from the proxy. A header counts only when the host is known to
+    // write it itself, replacing whatever the caller sent.
     o.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(
-        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        ClientAddress(context, builder.Configuration["RateLimit:ClientIpHeader"]),
         _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = builder.Configuration.GetValue("RateLimit:AuthPerMinute", 10),
             Window = TimeSpan.FromMinutes(1),
         }));
 });
+
+static string ClientAddress(HttpContext context, string? header)
+{
+    var reported = string.IsNullOrEmpty(header) ? null : context.Request.Headers[header].ToString();
+    return string.IsNullOrEmpty(reported) ? context.Connection.RemoteIpAddress?.ToString() ?? "unknown" : reported;
+}
 
 var app = builder.Build();
 

@@ -44,3 +44,9 @@ curl -s https://<api>/courts
 Run the same browser tests against the deployment with
 `E2E_API_URL=https://<api> E2E_DEMO_PASSWORD=<demo password> npx playwright test` from `e2e/`
 (the tests book and cancel real slots in that database).
+
+## Visitor addresses
+
+Sign-in is limited per address. Render passes requests through proxies, so the connection's address is
+not the visitor's: `RateLimit__ClientIpHeader` names the header the host writes itself (`CF-Connecting-IP`,
+set in `render.yaml`). Leave it unset anywhere a caller could write that header.
